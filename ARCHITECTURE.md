@@ -19,7 +19,7 @@ Payouts remain outside operating profit.
 The SKU simulator consumes the selected product summary and its applied costs.
 It keeps the historical non-refund and non-cost adjustments fixed per unit,
 models refunds and recoveries using observed averages, and applies advertising as
-a fixed scenario total. Output is advisory and blocked for missing-cost scopes.
+a percentage of projected gross sales before returns. Output is advisory and blocked for missing-cost scopes.
 Named filter views store preset IDs or explicit dates alongside fulfillment.
 
 ## Timely delivery and source-backed order navigation (ADR-092)

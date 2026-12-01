@@ -1,3 +1,4 @@
+import { FbaBadge } from './FbaBadge'
 import { ProfitSimulator } from './ProfitSimulator'
 import { CopyValue } from './CopyValue'
 import { useLayoutEffect, useMemo, useRef } from 'react'
@@ -12,13 +13,13 @@ import type { DateRange } from '../core/analytics/timePeriods'
 import { ProductComparison } from './ProductComparison'
 import { productImage } from '../core/search/productTitles'
 
-export function ProductPage({ product, advertisingProduct, sponsored, title, basis, backLabel, formatMoney, onBack, onViewInventory, onViewAdvertising, previousProduct, comparisonCoverage = 'UNVERIFIED', comparisonRange,comparisonAsOf }: {
+export function ProductPage({ product, isFba, advertisingProduct, sponsored, title, basis, backLabel, formatMoney, onBack, onViewInventory, onViewAdvertising, previousProduct, comparisonCoverage = 'UNVERIFIED', comparisonRange,comparisonAsOf }: {
   comparisonAsOf?:string;
   onViewInventory?: () => void;
   onViewAdvertising?: () => void;
   previousProduct?: SkuProfitSummary; comparisonCoverage?: HistoryCoverage; comparisonRange?: DateRange;
   product: SkuProfitSummary; advertisingProduct?: SkuProfitSummary; sponsored: SponsoredProductsAttribution;
-  title?: string; basis: string; backLabel: string; formatMoney: (value: number) => string; onBack: () => void
+  isFba?: boolean; title?: string; basis: string; backLabel: string; formatMoney: (value: number) => string; onBack: () => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }) }, [product.sku])
@@ -43,7 +44,7 @@ export function ProductPage({ product, advertisingProduct, sponsored, title, bas
         <div>
           <span className="eyebrow">Product overview</span>
           <h1 ref={heading} tabIndex={-1}>{title || product.sku}</h1>
-          <p>{product.sku} · {basis} <CopyValue label="SKU" value={product.sku} /></p>
+          <p>{product.sku} {isFba ? <FbaBadge /> : null} · {basis} <CopyValue label="SKU" value={product.sku} /></p>
           {asins.map(asin => <p key={asin}>{asin} <CopyValue label="ASIN" value={asin} /></p>)}
         </div>
       </div>

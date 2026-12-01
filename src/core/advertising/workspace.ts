@@ -51,7 +51,12 @@ export interface AdvertisingMetrics {
   readonly conversionRate: number | null
   readonly totalProductSales: number | null
   readonly tacos: number | null
+  readonly breakEvenTacos: number | null
+  readonly breakEvenAcos: number | null
+  readonly adSpendHeadroom: number | null
   readonly profitAfterAds: number | null
+  readonly profitAfterAdsMargin: number | null
+  readonly otherProductSalesShare: number | null
 }
 export interface AdvertisingGroup {
   readonly id: string
@@ -117,11 +122,13 @@ export function aggregateAdvertisingFacts(dataset: AdvertisingDataset, query: Ad
     selected.push(fact)
   }
   const sum = (field: AdditiveMetric, monetary = false) => sumAdvertisingMetric(selected, field, monetary ? 10 ** dataset.moneyDecimals : 0)
+  const otherProductSales = sum('otherProductSales', true)
   const spend = sum('spend', true), attributedSales = sum('attributedSales', true), impressions = sum('impressions'), clicks = sum('clicks'), purchases = sum('purchases')
-  return { metrics: { spend, attributedSales, promotedSales: sum('promotedSales', true), otherProductSales: sum('otherProductSales', true), impressions, clicks, purchases, units: sum('units'),
+  return { metrics: { spend, attributedSales, promotedSales: sum('promotedSales', true), otherProductSales, impressions, clicks, purchases, units: sum('units'),
     acos: divide(spend, attributedSales, 100), roas: divide(attributedSales, spend), cpc: divide(spend, clicks), ctr: divide(clicks, impressions, 100), conversionRate: divide(purchases, clicks, 100),
+    otherProductSalesShare: divide(otherProductSales, attributedSales, 100),
     // Financial denominators/profit require the separate validated financial join.
-    totalProductSales: null, tacos: null, profitAfterAds: null }, includedFactIds: selected.map(row => row.id), unassignedProductFacts }
+    totalProductSales: null, tacos: null, breakEvenTacos: null, breakEvenAcos: null, adSpendHeadroom: null, profitAfterAds: null, profitAfterAdsMargin: null }, includedFactIds: selected.map(row => row.id), unassignedProductFacts }
 }
 
 /** A versioned group is a set, not a second source of observations or spend. */
@@ -141,7 +148,7 @@ export interface AdvertisingFinancialProduct {
 }
 /** Financial figures are supplied by the existing financial engine, never Ads attribution. */
 export function joinAdvertisingFinancials(metrics: AdvertisingMetrics, products: readonly AdvertisingFinancialProduct[], options: {
-  readonly compatible: boolean; readonly expectedProductIds?: readonly string[]; readonly completeCoverage: boolean
+  readonly compatible: boolean; readonly expectedProductIds?: readonly string[]; readonly completeCoverage: boolean; readonly totalSalesOverride?: number
 }): AdvertisingMetrics {
   if (!options.compatible || !options.completeCoverage) return metrics
   const unique = new Map<string, AdvertisingFinancialProduct>()
@@ -150,11 +157,17 @@ export function joinAdvertisingFinancials(metrics: AdvertisingMetrics, products:
     unique.set(product.productId, product)
   }
   if (options.expectedProductIds?.some(id => !unique.has(id))) return metrics
-  const sales = [...unique.values()].reduce((sum, item) => sum + item.totalProductSales, 0)
+  const sales = options.totalSalesOverride ?? [...unique.values()].reduce((sum, item) => sum + item.totalProductSales, 0)
   const completeCosts = [...unique.values()].every(item => item.completeCosts && item.contributionBeforeReportedAds !== null && Number.isFinite(item.contributionBeforeReportedAds))
   const contribution = completeCosts ? [...unique.values()].reduce((sum, item) => sum + item.contributionBeforeReportedAds!, 0) : null
-  return { ...metrics, totalProductSales: Math.round((sales + Number.EPSILON) * 100) / 100, tacos: divide(metrics.spend, sales, 100),
-    profitAfterAds: contribution !== null && metrics.spend !== null ? Math.round((contribution - metrics.spend + Number.EPSILON) * 100) / 100 : null }
+  const breakEvenSpend = unique.size && contribution !== null ? Math.max(0, contribution) : null
+  const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
+  const profitAfterAds = contribution !== null && metrics.spend !== null ? roundMoney(contribution - metrics.spend) : null
+  const adSpendHeadroom = breakEvenSpend !== null && metrics.spend !== null ? roundMoney(breakEvenSpend - metrics.spend) : null
+  return { ...metrics, totalProductSales: roundMoney(sales), tacos: divide(metrics.spend, sales, 100),
+    breakEvenTacos: divide(breakEvenSpend, sales, 100),
+    breakEvenAcos: divide(breakEvenSpend, metrics.attributedSales, 100),
+    adSpendHeadroom, profitAfterAds, profitAfterAdsMargin: divide(profitAfterAds, sales, 100) }
 }
 
 export type AdvertisingMetricKey = keyof AdvertisingMetrics
@@ -165,10 +178,11 @@ export function compareAdvertisingMetrics(current: AdvertisingMetrics, previous:
   for (const key of Object.keys(current) as AdvertisingMetricKey[]) {
     const now = current[key], before = previous[key]
     if (now === null || before === null) continue
-    const percentage = ['acos', 'tacos', 'ctr', 'conversionRate'].includes(key), absolute = key === 'roas'
+    const neutral = ['spend', 'impressions', 'clicks', 'breakEvenAcos', 'breakEvenTacos', 'adSpendHeadroom', 'otherProductSalesShare'].includes(key)
+    const percentage = ['acos', 'tacos', 'breakEvenAcos', 'breakEvenTacos', 'ctr', 'conversionRate', 'profitAfterAdsMargin', 'otherProductSalesShare'].includes(key), absolute = key === 'roas'
     if (!percentage && !absolute && before <= 0) continue
     const value = percentage || absolute ? now - before : (now - before) / before * 100
-    const favorable = value === 0 || key === 'spend' || key === 'impressions' || key === 'clicks' ? null : ['acos', 'tacos', 'cpc'].includes(key) ? value < 0 : value > 0
+    const favorable = value === 0 || neutral ? null : ['acos', 'tacos', 'cpc'].includes(key) ? value < 0 : value > 0
     result[key] = { value, unit: percentage ? 'PERCENTAGE_POINTS' : absolute ? 'ABSOLUTE' : 'PERCENT', favorable }
   }
   return result

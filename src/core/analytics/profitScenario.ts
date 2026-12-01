@@ -24,28 +24,29 @@ export function profitScenarioBaseline(product: SkuProfitSummary, adSpend: numbe
   const contribution = product.profitBeforeAds - (adSpend ?? 0)
   const otherPerUnit = (product.profitBeforeAds - product.grossSales +
     price * refundShare * product.returnQuantity + product.netCogs) / units
-  return { units, price, unitCost, returnRate, adSpend, contribution, otherPerUnit, recoveryPerReturn, refundShare }
+  return { units, price, unitCost, returnRate, adSpend, adSpendRate: (adSpend ?? 0) / product.grossSales, contribution, otherPerUnit, recoveryPerReturn, refundShare }
 }
 
 export type ScenarioBaseline = NonNullable<ReturnType<typeof profitScenarioBaseline>>
 
 export function calculateProfitScenario(baseline: ScenarioBaseline, spec: {
-  price: number; unitCost: number; returnRate: number; adSpend: number; units: number
+  price: number; unitCost: number; returnRate: number; adSpendRate: number; units: number
 }) {
-  const { price, unitCost, returnRate, adSpend, units } = spec
+  const { price, unitCost, returnRate, adSpendRate, units } = spec
   if (!Object.values(spec).every(value => Number.isFinite(value) && value >= 0) ||
       !Number.isSafeInteger(units) || units === 0 || returnRate > 1) return null
   const retainedShare = 1 - returnRate * baseline.refundShare
   const recovery = baseline.unitCost > 0 ? baseline.recoveryPerReturn * unitCost / baseline.unitCost : baseline.recoveryPerReturn
   const costsPerUnit = unitCost - returnRate * recovery - baseline.otherPerUnit
-  const beforeAdsPerUnit = price * retainedShare - costsPerUnit
-  const contribution = beforeAdsPerUnit * units - adSpend
+  const afterAdsShare = retainedShare - adSpendRate
+  const contributionPerUnit = price * afterAdsShare - costsPerUnit
+  const contribution = contributionPerUnit * units
   if (!Number.isFinite(contribution)) return null
-  const required = Math.ceil((baseline.contribution + adSpend) / beforeAdsPerUnit - 1e-9)
+  const required = Math.ceil(baseline.contribution / contributionPerUnit - 1e-9)
   return {
     contribution,
-    perUnit: contribution / units,
-    breakEvenPrice: retainedShare > 0 ? Math.max(0, Math.ceil((costsPerUnit + adSpend / units) / retainedShare * 100 - 1e-8) / 100) : null,
-    unitsToMatch: baseline.contribution > 0 && beforeAdsPerUnit > 0 && Number.isSafeInteger(required) ? required : null,
+    perUnit: contributionPerUnit,
+    breakEvenPrice: afterAdsShare > 0 ? Math.max(0, Math.ceil(costsPerUnit / afterAdsShare * 100 - 1e-8) / 100) : null,
+    unitsToMatch: baseline.contribution > 0 && contributionPerUnit > 0 && Number.isSafeInteger(required) ? required : null,
   }
 }

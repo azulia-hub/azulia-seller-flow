@@ -87,11 +87,7 @@ export interface PulseScoreboardInput {
   readonly estimateMissingPrices?: boolean
 }
 
-export function computePulseScoreboard(input: PulseScoreboardInput): PulseScoreboard {
-  const anchorDate = input.anchorDate ?? getIndiaToday()
-  const yesterdayDate = toIndiaDateString(Date.parse(anchorDate) - 86400000) ?? anchorDate
-  const monthStart = `${anchorDate.slice(0, 7)}-01`
-
+export function createPulsePeriodEvaluator(input: PulseScoreboardInput) {
   // Precompute product titles, images, SKU prices, and fulfillment channel AOVs
   const orderTitleMap = new Map<string, string>()
   const skuTitleMap = new Map<string, string>()
@@ -225,8 +221,8 @@ export function computePulseScoreboard(input: PulseScoreboardInput): PulseScoreb
   }
 
   const lifecycle = indexOrderHistory(input.events, (input.sourceOrders ?? []).map(order=>({orderId:order.orderId,purchaseDate:order.purchaseDate,status:order.status??null,fulfillmentType:order.fulfillmentType??null,orderValue:order.orderValue==null?null:String(order.orderValue),currency:null})))
-  function evaluate(label: string, from: string, to: string): PulsePeriodMetrics {
-    const cohort = selectOrderCohort(lifecycle, { from, to }, 'ALL_RECORDED')
+  const selectCohort = (from: string, to: string) => selectOrderCohort(lifecycle, { from, to }, 'ALL_RECORDED')
+  function evaluate(label: string, from: string, to: string, cohort = selectCohort(from, to)): PulsePeriodMetrics {
     const matchedEvents = cohort.events, orderIds = new Set(cohort.orders.filter(order=>order.events.length).map(order=>order.orderId))
     const overview = buildBusinessOverview(
       matchedEvents,
@@ -426,6 +422,14 @@ export function computePulseScoreboard(input: PulseScoreboardInput): PulseScoreb
     }
   }
 
+  return { evaluate, selectCohort }
+}
+
+export function computePulseScoreboard(input: PulseScoreboardInput): PulseScoreboard {
+  const anchorDate = input.anchorDate ?? getIndiaToday()
+  const yesterdayDate = toIndiaDateString(Date.parse(anchorDate) - 86400000) ?? anchorDate
+  const monthStart = `${anchorDate.slice(0, 7)}-01`
+  const { evaluate } = createPulsePeriodEvaluator(input)
   const today = evaluate('Today (so far)', anchorDate, anchorDate)
   const yesterday = evaluate('Yesterday', yesterdayDate, yesterdayDate)
   const thisMonth = evaluate('This Month', monthStart, anchorDate)

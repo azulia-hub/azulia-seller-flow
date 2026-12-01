@@ -10,6 +10,17 @@ Signed release 0.2.17 (versionCode 27, bridge 13) has been compiled, verified,
 and installed in place on the owner's phone at 192.168.29.186:36259, preserving
 all app data, credentials, and settings.
 
+## Ads overview sales basis
+
+Ads Overview uses the Dashboard's order-date sales basis, including available
+pending order values. TACOS and break-even TACOS use the sales shown in that
+overview. Linked financial activity updates the original order period once
+synced or imported. Pending order totals enter a selected SKU or group only
+when the full order can be assigned to the selection. Sponsored Products spend
+and seven-day sales attribution retain their ad report dates. With complete
+coverage, verified ad-only SKUs contribute their reported spend and any
+recorded financial charges without blocking the group’s financial metrics.
+
 ## Advertising workspace integration (2026-11-20)
 
 ADR-089's responsive workspace now replaces the legacy Advertising page. It uses

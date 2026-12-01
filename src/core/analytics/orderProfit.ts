@@ -284,11 +284,13 @@ function summarizeSkuEvents(skuEvents: readonly CanonicalFinancialEvent[], sku: 
   }
 }
 
-export function summarizeProductProfitability(events: readonly CanonicalFinancialEvent[], costs: readonly ProductCost[], policy: MissingCostPolicy, normalizeSku?: (sku: string) => string): SkuProfitSummary[] {
+export function summarizeProductProfitability(events: readonly CanonicalFinancialEvent[], costs: readonly ProductCost[], policy: MissingCostPolicy, normalizeSku?: (sku: string) => string, options?: { includeFeeOnlySkus?: boolean }): SkuProfitSummary[] {
   const skus = new Set<string>()
   const orderSkus = new Map<string, Set<string>>()
   for (const event of events) {
-    if (!event.sku || event.amountType !== 'PRODUCT_REVENUE') continue
+    if (!event.sku) continue
+    if (options?.includeFeeOnlySkus && event.amountClass === 'OPERATING') skus.add(event.sku)
+    if (event.amountType !== 'PRODUCT_REVENUE') continue
     skus.add(event.sku)
     if (event.orderId) { const group = orderSkus.get(event.orderId) ?? new Set<string>(); group.add(event.sku); orderSkus.set(event.orderId, group) }
   }

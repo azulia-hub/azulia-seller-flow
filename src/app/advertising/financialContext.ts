@@ -1,18 +1,48 @@
-import type { CanonicalFinancialEvent } from '../../core/data/types'
-import type { ProductCost } from '../../core/costs/types'
-import type { MissingCostPolicy } from '../../core/costs/calculateCosts'
-import type { SyncRange } from '../../core/sync/ranges'
-import { filterEvents } from '../../core/analytics/dashboardSummary'
+import { createPulsePeriodEvaluator, type PulseScoreboardInput } from '../../core/analytics/pulseScoreboard'
 import { summarizeProductProfitability } from '../../core/analytics/orderProfit'
-import { financialProductsForAdvertising } from '../../core/advertising/workspaceFinancial'
+import { orderDateFinancialProductsForAdvertising } from '../../core/advertising/workspaceFinancial'
+import { getIndiaToday, indiaDateToUtcIso } from '../../core/sync/planner'
 import { missingRanges } from '../../core/sync/ranges'
 import type { WorkspaceFinancialContext } from './buildWorkspaceModel'
 
-/** Posting-period financial join: purchase cohorts must not substitute for these dates. */
-export function advertisingFinancialContext(input: { events: readonly CanonicalFinancialEvent[]; costs: readonly ProductCost[]; policy: MissingCostPolicy; normalizeSku?: (value: string) => string; from: string; to: string; coverage?: readonly SyncRange[]; uploadedFrom?: string | null; uploadedTo?: string | null; compatible: boolean }): WorkspaceFinancialContext {
-  const events = filterEvents(input.events, { fromDate: input.from, toDate: input.to })
-  const products = summarizeProductProfitability(events, input.costs, input.policy, input.normalizeSku)
-  const range = { from: new Date(Date.parse(`${input.from}T00:00:00Z`) - 330 * 60000).toISOString(), to: new Date(Date.parse(`${input.to}T00:00:00Z`) + 86400000 - 330 * 60000).toISOString() }
-  const completeCoverage = input.coverage ? missingRanges(range, input.coverage).length === 0 : Boolean(input.uploadedFrom && input.uploadedTo && input.uploadedFrom <= input.from && input.uploadedTo >= input.to)
-  return { products: financialProductsForAdvertising(events, products), completeCoverage, compatibleTaxBasis: input.compatible }
+type FinancialInput = Pick<PulseScoreboardInput, 'events' | 'costs' | 'normalizeSku' | 'sourceOrders' | 'includeCustomerTax' | 'estimateMissingPrices'> & {
+  policy: PulseScoreboardInput['missingCostPolicy']
+  coverage?: PulseScoreboardInput['purchaseCoverage']
+  uploadedFrom?: string | null
+  uploadedTo?: string | null
+  compatible: boolean
+}
+
+/** Evaluate the same order-date cohort and pending sales rules as the Dashboard. */
+export function createAdvertisingFinancialContext(input: FinancialInput, asOf: string) {
+  const evaluator = createPulsePeriodEvaluator({ ...input, missingCostPolicy: input.policy })
+  const today = getIndiaToday(Date.parse(asOf))
+  const sourceById = new Map(input.sourceOrders?.map(order => [order.orderId, order]))
+  const knownProductIds = new Set(input.events.flatMap(event => event.sku && event.amountType === 'PRODUCT_REVENUE' ? [event.sku] : []))
+
+  return ({ from, to }: { from: string; to: string }): WorkspaceFinancialContext => {
+    const cohort = evaluator.selectCohort(from, to)
+    const period = evaluator.evaluate('Ads', from, to, cohort)
+    const products = summarizeProductProfitability(cohort.events, input.costs, input.policy, input.normalizeSku, { includeFeeOnlySkus: true })
+    const pendingOrders = period.orders.filter(order => !order.isSettled && order.statusCategory !== 'CANCELED' && order.orderValue > 0)
+    const pendingSales = pendingOrders.map(order => {
+      const items = sourceById.get(order.orderId)?.items ?? []
+      const productIds = [...new Set([...order.skus, ...items.flatMap(item => item.sku ? [item.sku] : [])])]
+      return { productIds: items.some(item => !item.sku) ? [] : productIds, amount: order.orderValue }
+    })
+    const financialProducts = orderDateFinancialProductsForAdvertising(cohort.events, products, input.includeCustomerTax !== false)
+    const represented = new Set(financialProducts.map(product => product.productId))
+    const pendingProductIds = new Set(pendingSales.flatMap(order => order.productIds))
+    const awaitingFinancials = [...pendingProductIds].filter(id => !represented.has(id)).map(productId => ({
+      productId, totalProductSales: 0, contributionBeforeReportedAds: null, completeCosts: false,
+    }))
+
+    // A current-day snapshot can be used through the latest synced purchase time.
+    const coverageEnd = to === today ? input.coverage?.filter(range => range.to >= indiaDateToUtcIso(to)).map(range => range.to).sort().at(-1)
+      : new Date(Date.parse(indiaDateToUtcIso(to)) + 86400000).toISOString()
+    const completeCoverage = input.coverage
+      ? Boolean(coverageEnd && missingRanges({ from: indiaDateToUtcIso(from), to: coverageEnd }, input.coverage).length === 0)
+      : Boolean(input.uploadedFrom && input.uploadedTo && input.uploadedFrom <= from && input.uploadedTo >= to)
+    return { products: [...financialProducts, ...awaitingFinancials], accountSales: period.totalSales, knownProductIds, pendingSales, awaitingFinancialProductIds: new Set(awaitingFinancials.map(product => product.productId)), completeCoverage, compatibleTaxBasis: input.compatible }
+  }
 }

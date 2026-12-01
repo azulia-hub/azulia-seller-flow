@@ -1,15 +1,28 @@
+import { isCustomerSale } from '../analytics/dashboardSummary'
 import type { CanonicalFinancialEvent } from '../data/types'
 import type { SkuProfitSummary } from '../analytics/orderProfit'
 import type { AdvertisingFinancialProduct } from './workspace'
 
-/** Reuse verified financial profit/cost results; isolate product principal for TACOS. */
-export function financialProductsForAdvertising(events: readonly CanonicalFinancialEvent[], products: readonly SkuProfitSummary[]): readonly AdvertisingFinancialProduct[] {
-  const principal = new Map<string, number>()
-  for (const event of events) {
-    if (!event.sku || event.event !== 'SALE' || event.amountType !== 'PRODUCT_REVENUE' || event.amount <= 0) continue
-    principal.set(event.sku, (principal.get(event.sku) ?? 0) + event.amount)
+/** SKU sales use the Dashboard's gross sales basis where the financial record can be assigned to a SKU. */
+export function orderDateFinancialProductsForAdvertising(events: readonly CanonicalFinancialEvent[], products: readonly SkuProfitSummary[], includeCustomerTax: boolean): readonly AdvertisingFinancialProduct[] {
+  const orderSkus = new Map<string, Set<string>>()
+  if (!includeCustomerTax) for (const event of events) {
+    if (!event.orderId || !event.sku || event.amountType !== 'PRODUCT_REVENUE') continue
+    const skus = orderSkus.get(event.orderId) ?? new Set<string>()
+    skus.add(event.sku)
+    orderSkus.set(event.orderId, skus)
   }
-  return products.map(product => ({ productId: product.sku, totalProductSales: Math.round(((principal.get(product.sku) ?? 0) + Number.EPSILON) * 100) / 100,
+  const taxes = new Map<string, number>()
+  if (!includeCustomerTax) for (const event of events) {
+    if (event.amountType !== 'TAX' || !isCustomerSale(event)) continue
+    const linked = event.orderId ? orderSkus.get(event.orderId) : undefined
+    const sku = event.sku || (linked?.size === 1 ? linked.values().next().value : undefined)
+    if (sku) taxes.set(sku, (taxes.get(sku) ?? 0) + event.amount)
+  }
+  return products.map(product => ({
+    productId: product.sku,
+    totalProductSales: Math.max(0, Math.round((product.grossSales - (taxes.get(product.sku) ?? 0)) * 100) / 100),
     contributionBeforeReportedAds: product.profitReady && !product.missingCost ? product.profit + product.advertising : null,
-    completeCosts: product.profitReady && !product.missingCost }))
+    completeCosts: product.profitReady && !product.missingCost,
+  }))
 }

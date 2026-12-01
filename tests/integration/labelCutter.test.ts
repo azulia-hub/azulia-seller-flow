@@ -6,7 +6,7 @@ import { labelPdf } from '../fixtures/labelPdf'
 import { cutShippingLabels } from '../../src/adapters/amazon-labels/cutter'
 import { extractLabels } from '../../src/adapters/amazon-labels/extract'
 import { groupProducts, productName, rowProducts } from '../../src/adapters/amazon-labels/products'
-import { fittedLines } from '../../src/adapters/amazon-labels/render'
+import { fittedLines, renderLabelPreview } from '../../src/adapters/amazon-labels/render'
 const data = (path: string) => new Uint8Array(readFileSync(path)).buffer
 const fonts = { normal: data('public/fonts/DejaVuSans.ttf'), bold: data('public/fonts/DejaVuSans-Bold.ttf') }
 const input = (options: Parameters<typeof labelPdf>[0] = {}) => ({ name: 'synthetic.pdf', bytes: labelPdf(options).buffer })
@@ -42,6 +42,57 @@ describe('browser shipping label cutter', () => {
       const packing = new pdf.PDFDocument(result.packingPdf!)
       expect(packing.countPages()).toBe(1); packing.destroy()
     } finally { labels.forEach(l => l.image.destroy()) }
+  })
+  it('centers and shifts each complete sticker label while preserving the original images', async () => {
+    const source = input()
+    const standard = await cutShippingLabels([source], { packingList: false }, fonts)
+    const adjusted = await cutShippingLabels([source], {
+      packingList: false, placement: { scalePercent: 92, rightMm: 1, downMm: 2 },
+    }, fonts)
+    const measure = (result: typeof standard) => {
+      const doc = new pdf.PDFDocument(result.pdf), page = doc.loadPage(0)
+      const structured = page.toStructuredText('preserve-images')
+      const images: { rect: number[]; hash: string }[] = []
+      try {
+        structured.walk({ onImageBlock(rect, _matrix, image) {
+          const pixmap = image.toPixmap()
+          try { images.push({ rect, hash: createHash('sha256').update(pixmap.getPixels()).digest('hex') }) }
+          finally { pixmap.destroy(); image.destroy() }
+        } })
+        return { images, text: structured.asText(), bounds: page.getBounds() }
+      } finally { structured.destroy(); page.destroy(); doc.destroy() }
+    }
+    const before = measure(standard), after = measure(adjusted)
+    expect(after.bounds).toEqual(before.bounds)
+    expect(after.text).toEqual(before.text)
+    expect(after.images.map(image => image.hash)).toEqual(before.images.map(image => image.hash))
+    expect(after.images).toHaveLength(4)
+    after.images.forEach(({ rect }, index) => {
+      const original = before.images[index].rect
+      const centerX = index < 2 ? 148.75 : 446.25
+      expect(rect[0]).toBeCloseTo(centerX + (original[0] - centerX) * .92 + 72 / 25.4)
+      expect(rect[1]).toBeCloseTo(210.5 + (original[1] - 210.5) * .92 + 144 / 25.4)
+      expect(rect[2] - rect[0]).toBeCloseTo((original[2] - original[0]) * .92)
+    })
+    await expect(cutShippingLabels([source], {
+      packingList: false, placement: { scalePercent: 92, rightMm: 10, downMm: 0 },
+    }, fonts)).rejects.toThrow(/outside its quarter/)
+  })
+  it('renders each prepared PDF sheet for preview without changing the download', async () => {
+    const sources = [10, 20, 30].map(labelId => ({ ...input({ labelId }), name: `source-${labelId}.pdf` }))
+    const result = await cutShippingLabels(sources, {
+      packingList: false, placement: { scalePercent: 92, rightMm: 1, downMm: 1 },
+    }, fonts)
+    expect(result.pages).toBe(2)
+    const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+    const original = hash(result.pdf)
+    const first = renderLabelPreview(result.pdf, 0), second = renderLabelPreview(result.pdf, 1)
+    const dimensions = new DataView(first.buffer)
+    expect([...first.slice(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
+    expect([dimensions.getUint32(16), dimensions.getUint32(20)]).toEqual([1190, 1684])
+    expect(hash(second)).not.toBe(hash(first))
+    expect(() => renderLabelPreview(result.pdf, 2)).toThrow(/Choose a page/)
+    expect(hash(result.pdf)).toBe(original)
   })
   it.each([{ oneBit: true }, { indexed: true }])('expands low-bit-depth images losslessly with matching color channels: %j', async options => {
     const source = input(options), labels = extractLabels(source)

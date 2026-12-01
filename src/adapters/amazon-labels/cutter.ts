@@ -29,7 +29,7 @@ export async function cutShippingLabels(inputs: CutterInput[], options: CutterOp
     }
     progress('Arranging labels on A4 sheets…')
     const products = groupProducts(labels), units = products.reduce((sum, p) => sum + p.quantity, 0)
-    const result: CutterResult = { pdf: renderLabels(labels, fonts), labels: labels.length, units, pages: Math.ceil(labels.length / 4), sources, products }
+    const result: CutterResult = { pdf: renderLabels(labels, fonts, options.placement), labels: labels.length, units, pages: Math.ceil(labels.length / 4), sources, products }
     if (options.packingList) {
       progress('Creating packing list…')
       result.packingPdf = renderPackingList(products, labels.length, units, inputs.length, fonts)

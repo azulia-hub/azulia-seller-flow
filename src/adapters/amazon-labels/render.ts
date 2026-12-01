@@ -1,6 +1,6 @@
 import * as pdf from 'mupdf'
 import { LabelLayoutError } from './products'
-import type { CutterFonts, PackingRow } from './types'
+import type { CutterFonts, LabelPlacement, PackingRow } from './types'
 import type { ShippingLabel } from './extract'
 
 export function textWidth(text: string, font: pdf.Font, size: number) {
@@ -53,7 +53,20 @@ function fontsFor(doc: pdf.PDFDocument, data: CutterFonts) {
   const normal = new pdf.Font('DejaVuSans', data.normal), bold = new pdf.Font('DejaVuSans-Bold', data.bold)
   return { normal, bold, resources: { normal: doc.addFont(normal), bold: doc.addFont(bold) } }
 }
-export function renderLabels(labels: ShippingLabel[], fonts: CutterFonts) {
+function placementOffset(placement: LabelPlacement) {
+  const scale = placement.scalePercent / 100
+  const right = placement.rightMm * 72 / 25.4
+  const down = placement.downMm * 72 / 25.4
+  if (![scale, right, down].every(Number.isFinite) || scale < .85 || scale > 1) {
+    throw new LabelLayoutError('Enter a label scale between 85% and 100% and valid shifts in millimetres.')
+  }
+  if (Math.abs(right) > (1 - scale) * 297.5 / 2 + 1e-6 || Math.abs(down) > (1 - scale) * 421 / 2 + 1e-6) {
+    throw new LabelLayoutError('This shift would move a label outside its quarter of the sheet. Use a smaller shift or reduce the label scale.')
+  }
+  return { scale, right, down }
+}
+export function renderLabels(labels: ShippingLabel[], fonts: CutterFonts, placement?: LabelPlacement) {
+  const adjustment = placement ? placementOffset(placement) : null
   const doc = new pdf.PDFDocument(), f = fontsFor(doc, fonts)
   try {
     for (let start = 0; start < labels.length; start += 4) {
@@ -77,6 +90,12 @@ export function renderLabels(labels: ShippingLabel[], fonts: CutterFonts) {
           const width = label.width * placedScale, height = label.height * placedScale
           return `q ${left} ${base + (label.height - bottom) * placedScale} ${width} ${(bottom - top) * placedScale} re W n ${width} 0 0 ${height} ${left} ${base} cm /L${j} Do Q\n`
         }
+        if (adjustment) {
+          const { scale, right, down } = adjustment
+          const dx = (1 - scale) * (x + 148.75) + right
+          const dy = (1 - scale) * (842 - y - 210.5) - down
+          content += `q ${scale} 0 0 ${scale} ${dx.toFixed(6)} ${dy.toFixed(6)} cm\n`
+        }
         content += imagePart(0, 1348, y + 5) + imagePart(1500, label.height, y + 352)
         const total = label.products.reduce((sum, p) => sum + p.quantity, 0)
         const heading = label.products.length === 1 ? `QTY: ${total}` : `${label.products.length} PRODUCTS | TOTAL QTY: ${total}`
@@ -85,12 +104,26 @@ export function renderLabels(labels: ShippingLabel[], fonts: CutterFonts) {
         const description = label.products.length === 1 ? label.products[0].name : label.products.map(p => `[${p.quantity}x] ${p.name}`).join(' ')
         const fitted = fittedLines(description, f.normal)
         fitted.lines.forEach((line, index) => { content += putText(line, f.normal, 'normal', fitted.size, x + 12, y + 305 + fitted.size + index * fitted.lineHeight) })
+        if (adjustment) content += 'Q\n'
       }
       const page = doc.addPage([0, 0, 595, 842], 0, { Font: f.resources, XObject: images }, content)
       doc.insertPage(-1, page); page.destroy(); Object.values(images).forEach(image => image.destroy())
     }
     return finish(doc, 'Amazon Easy Ship labels - full product names')
   } finally { Object.values(f.resources).forEach(r => r.destroy()); f.normal.destroy(); f.bold.destroy(); doc.destroy() }
+}
+export function renderLabelPreview(bytes: Uint8Array<ArrayBuffer>, pageIndex: number): Uint8Array<ArrayBuffer> {
+  const doc = new pdf.PDFDocument(bytes)
+  try {
+    if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= doc.countPages()) {
+      throw new LabelLayoutError('Choose a page in the prepared labels PDF.')
+    }
+    const page = doc.loadPage(pageIndex)
+    try {
+      const image = page.toPixmap([2, 0, 0, 2, 0, 0], pdf.ColorSpace.DeviceRGB, false)
+      try { return new Uint8Array(image.asPNG()) } finally { image.destroy() }
+    } finally { page.destroy() }
+  } finally { doc.destroy() }
 }
 export function renderPackingList(products: PackingRow[], parcels: number, units: number, sources: number, fonts: CutterFonts) {
   const doc = new pdf.PDFDocument(), f = fontsFor(doc, fonts)

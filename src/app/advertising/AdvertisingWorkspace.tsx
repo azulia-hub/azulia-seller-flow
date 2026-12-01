@@ -1,3 +1,4 @@
+import type { PulseSourceOrder } from '../../core/analytics/pulseScoreboard'
 import { getIndiaToday } from '../../core/sync/planner'
 import { useAdsEntities } from './useAdsEntities'
 import { useAdvertisingCalculation } from './useAdvertisingCalculation'
@@ -12,7 +13,7 @@ import type { ProductCost } from '../../core/costs/types'
 import type { MissingCostPolicy } from '../../core/costs/calculateCosts'
 import type { SponsoredProductsReport } from '../../core/advertising/types'
 import type { SyncRange } from '../../core/sync/ranges'
-import { resolveAdvertisingSkus, resolveWorkspaceProducts, sponsoredWorkspaceSource } from '../../adapters/amazon-ads/workspaceSource'
+import { matchAdvertisingSkus, resolveWorkspaceProducts, sponsoredWorkspaceSource } from '../../adapters/amazon-ads/workspaceSource'
 import { advertisingGroupsKey, readAdvertisingGroups, saveAdvertisingGroup, type AdvertisingGroupEntry } from '../../adapters/amazon-ads/groups'
 import { validAdsDate, shiftAdsDate } from '../../adapters/amazon-ads/report'
 import { useSupplementalAds } from './useSupplementalAds'
@@ -26,6 +27,9 @@ export interface AdvertisingWorkspaceProps {
   policy: MissingCostPolicy
   normalizeSku?: (sku: string) => string
   financialCoverage?: readonly SyncRange[]
+  sourceOrders?: readonly PulseSourceOrder[]
+  includeCustomerTax?: boolean
+  estimateMissingPrices?: boolean
   financialFrom: string | null
   financialTo: string | null
   financialCompatible: boolean
@@ -71,15 +75,20 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
     return () => { current = false }
   }, [connected, status?.profileId, status?.sellerId, props.report?.id, props.financialIdentity])
   const groups = groupKey && groupState?.key === groupKey ? groupState.entry.value.groups : emptyGroups
-  const resolvedProducts = useMemo(() => resolveAdvertisingSkus(props.report?.rows.map(row => row.advertisedSku) ?? [], props.events.flatMap(event => event.sku ? [event.sku] : []), props.normalizeSku), [props.report, props.events, props.normalizeSku])
-  const source = useMemo(() => props.report ? sponsoredWorkspaceSource(props.report, resolvedProducts) : null, [props.report, resolvedProducts])
+  const skuMatches = useMemo(() => matchAdvertisingSkus(props.report?.rows.map(row => row.advertisedSku) ?? [], [
+    ...props.events.flatMap(event => event.sku ? [event.sku] : []),
+    ...(props.sourceOrders ?? []).flatMap(order => [order.sku, ...(order.items ?? []).map(item => item.sku)].filter((sku): sku is string => Boolean(sku))),
+  ], props.normalizeSku), [props.report, props.events, props.sourceOrders, props.normalizeSku])
+  const resolvedProducts = skuMatches.resolved
+  const source = useMemo(() => props.report ? sponsoredWorkspaceSource(props.report, resolvedProducts, skuMatches.ambiguous) : null, [props.report, skuMatches, resolvedProducts])
   const supplementalSources = useMemo(() => ({ ...supplemental?.sources,
     purchasedProduct: supplemental?.sources.purchasedProduct ? resolveWorkspaceProducts(supplemental.sources.purchasedProduct, resolvedProducts) : null,
   }), [supplemental?.sources, resolvedProducts])
   const skuAliases = useMemo(() => props.normalizeSku ? [...new Set([...props.events.flatMap(event => event.sku ? [event.sku] : []), ...props.costs.map(cost => cost.sku)])].map(sku => [sku, props.normalizeSku!(sku)] as const) : undefined, [props.events, props.costs, props.normalizeSku])
   const financialInput = useMemo(() => ({ events: props.events, costs: props.costs, policy: props.policy,
+    sourceOrders: props.sourceOrders, includeCustomerTax: props.includeCustomerTax, estimateMissingPrices: props.estimateMissingPrices,
     coverage: props.financialCoverage, uploadedFrom: props.financialFrom, uploadedTo: props.financialTo, compatible: props.financialCompatible,
-  }), [props.events, props.costs, props.policy, props.financialCoverage, props.financialFrom, props.financialTo, props.financialCompatible])
+  }), [props.events, props.costs, props.policy, props.sourceOrders, props.includeCustomerTax, props.estimateMissingPrices, props.financialCoverage, props.financialFrom, props.financialTo, props.financialCompatible])
   const calculationInput = useMemo<AdvertisingCalculationInput>(() => ({ source, query, detailContext, advertiser: status?.accountName ?? 'Selected report', asOf: new Date().toISOString(),
     financialInput, skuAliases, productNames: props.productNames, groups, selectedEntity: entity, supplemental: supplementalSources, entities: configuration?.snapshot, refreshing: false, error: null,
   }), [source, query, detailContext, status?.accountName, financialInput, skuAliases, props.productNames, groups, entity, supplementalSources, configuration?.snapshot])
@@ -92,7 +101,7 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
   const imageRow = (item: NonNullable<typeof reviewedModel>['products'][number]) => ({ ...item, imageUrl: image(item.entity.id, item.imageAsin) })
   const displayModel = reviewedModel ? { ...reviewedModel,
     query: { ...reviewedModel.query, sort: query.sort, direction: query.direction, sortSelected: query.sortSelected, search: query.search, searchTermField: query.searchTermField },
-    products: reviewedModel.products.map(imageRow), searchTerms: reviewedModel.searchTerms.map(imageRow), canRefresh: Boolean(props.connection.enabled && props.connection.supported && status?.configured), refreshing: calculation.pending || status?.state === 'syncing', error: calculation.error ?? queryError ?? groupError ?? props.connection.error ?? status?.error ?? null, notices: [...reviewedModel.notices, ...(supplemental?.errors ?? []), ...(configuration?.errors ?? []), ...(!connected && props.report ? ['Workbook mode: supplemental API sources are not combined with this uploaded report.'] : []), 'Financial context uses the selected financial report by posting date. Product contribution excludes ad GST and unassigned account expenses.', ...[...new Set(Object.values(catalog).flatMap(item => item.error ? [`Image lookup: ${item.error}`] : []))].slice(0, 2)], detail: reviewedModel.detail ? { ...reviewedModel.detail,
+    products: reviewedModel.products.map(imageRow), searchTerms: reviewedModel.searchTerms.map(imageRow), canRefresh: Boolean(props.connection.enabled && props.connection.supported && status?.configured), refreshing: calculation.pending || status?.state === 'syncing', error: calculation.error ?? queryError ?? groupError ?? props.connection.error ?? status?.error ?? null, notices: [...reviewedModel.notices, ...(supplemental?.errors ?? []), ...(configuration?.errors ?? []), ...(!connected && props.report ? ['Workbook mode: supplemental API sources are not combined with this uploaded report.'] : []), 'Financial sales follow order dates. Later linked refunds and fees update product contribution when synced. Product contribution excludes ad GST and unassigned account expenses.', ...[...new Set(Object.values(catalog).flatMap(item => item.error ? [`Image lookup: ${item.error}`] : []))].slice(0, 2)], detail: reviewedModel.detail ? { ...reviewedModel.detail,
     imageUrl: image(reviewedModel.detail.entity.id, reviewedModel.detail.imageAsin), targets: reviewedModel.detail.targets.map(item => ({ ...item, imageUrl: image('', item.imageAsin) })), products: reviewedModel.detail.products.map(imageRow), searchTerms: reviewedModel.detail.searchTerms.map(imageRow),
     crossSales: reviewedModel.detail.crossSales.map(item => ({ ...item, advertisedImageUrl: image(item.advertisedProduct, item.advertisedAsin), purchasedImageUrl: image(item.purchasedProduct ?? '', item.purchasedAsin) })),
   } : null } : null

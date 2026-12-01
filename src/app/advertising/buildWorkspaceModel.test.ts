@@ -26,8 +26,71 @@ describe('advertising workspace model orchestration', () => {
     const purchased = supplementalWorkspaceSource(replaceSupplementalWindow(null, query, [{ date: '2026-11-10', campaignId: 'c1', adGroupId: 'g1', advertisedSku: 'white', advertisedAsin: 'B000000001', purchasedAsin: 'B000000002', sales7d: 0, purchases7d: 0, unitsSoldClicks7d: 0, salesOtherSku7d: 450, purchasesOtherSku7d: 1, unitsSoldOtherSku7d: 1 }], '123', 'purchasedProduct', report.importedAt))
     const model = buildAdvertisingWorkspaceModel({ ...fixture(), source: primary, groups: [group], query: { ...query, scope: { kind: 'GROUP', groupId: group.id, version: 1, productIds: group.productIds } }, selectedEntity: { kind: 'GROUP', id: group.id }, supplemental: { purchasedProduct: purchased } })
     expect(model.detail?.metrics.acos).toBeCloseTo(1000 / 6000 * 100)
+    expect(model.detail?.metrics.breakEvenTacos).toBeCloseTo(2000 / 12000 * 100)
+    expect(model.summary.find(item => item.id === 'breakEvenAcos')?.value).toBeCloseTo(2000 / 6000 * 100)
     expect(model.detail?.crossSales[0]).toMatchObject({ advertisedProduct: 'white', purchasedProduct: 'walnut', relationship: 'SIBLING', attributedSales: 450 })
     expect(model.summary.find(item => item.id === 'attributedSales')?.value).toBe(6000)
+    expect(model.summary.find(item => item.id === 'totalProductSales')?.value).toBe(12000)
+    expect(model.summary.find(item => item.id === 'profitAfterAds')?.value).toBe(1000)
+    expect(model.summary.find(item => item.id === 'profitAfterAdsMargin')?.value).toBeCloseTo(1000 / 12000 * 100)
+    expect(model.summary.find(item => item.id === 'adSpendHeadroom')?.value).toBe(1000)
+    expect(model.summary.find(item => item.id === 'otherProductSalesShare')?.value).toBe(50)
+  })
+  it('shows product break-even ratios with separate sales bases and requires complete costs', () => {
+    const input = fixture()
+    const productQuery = { ...query, scope: { kind: 'PRODUCT' as const, productId: 'white' } }
+    const scoped = buildAdvertisingWorkspaceModel({ ...input, query: productQuery })
+    expect(scoped.summary.find(item => item.id === 'breakEvenAcos')?.value).toBe(30)
+    expect(scoped.summary.find(item => item.id === 'breakEvenTacos')?.value).toBe(18.75)
+
+    const white = input.financial!.products[0]
+    const noCost = buildAdvertisingWorkspaceModel({ ...input, query: productQuery, financial: {
+      ...input.financial!, products: [{ ...white, contributionBeforeReportedAds: null, completeCosts: false }],
+    } })
+    expect(noCost.summary.filter(item => item.id.startsWith('breakEven'))).toEqual([
+      expect.objectContaining({ value: null, unavailableReason: 'Product costs required for white.' }),
+      expect.objectContaining({ value: null, unavailableReason: 'Product costs required for white.' }),
+    ])
+
+    const loss = buildAdvertisingWorkspaceModel({ ...input, query: productQuery, financial: {
+      ...input.financial!, products: [{ ...white, contributionBeforeReportedAds: -100 }],
+    } })
+    expect(loss.summary.filter(item => item.id.startsWith('breakEven')).map(item => item.value)).toEqual([0, 0])
+    expect(loss.summary.find(item => item.id === 'adSpendHeadroom')?.value).toBe(-900)
+    expect(loss.summary.find(item => item.id === 'profitAfterAds')?.value).toBe(-1000)
+    expect(noCost.summary.find(item => item.id === 'totalProductSales')?.value).toBe(8000)
+    expect(noCost.summary.find(item => item.id === 'profitAfterAds')?.value).toBeNull()
+  })
+  it('names the unmatched group SKU instead of requesting a cost', () => {
+    const group = { id: 'plywood', name: 'Plywood', version: 1, origin: 'MANUAL' as const, productIds: ['white', 'ads-only'] }
+    const model = buildAdvertisingWorkspaceModel({
+      ...fixture(), groups: [group], selectedEntity: { kind: 'GROUP', id: group.id },
+      query: { ...query, scope: { kind: 'GROUP', groupId: group.id, version: 1, productIds: group.productIds } },
+    })
+    expect(model.summary.find(item => item.id === 'profitAfterAds')?.unavailableReason).toBe('No matching financial SKU for ads-only.')
+    expect(model.detail?.summary.find(item => item.id === 'breakEvenTacos')?.unavailableReason).toBe('No matching financial SKU for ads-only.')
+  })
+  it('keeps ad-only members in group spend and calculates financial metrics from recorded activity', () => {
+    const group = { id: 'plywood', name: 'Plywood', version: 1, origin: 'MANUAL' as const, productIds: ['white', 'ads-only'] }
+    const sourceReport = { ...report, rows: [...report.rows, row('ads-only', 75, 0)] }
+    const source = sponsoredWorkspaceSource(sourceReport)
+    const selection = { ...fixture(), source, groups: [group], selectedEntity: { kind: 'GROUP' as const, id: group.id },
+      query: { ...query, scope: { kind: 'GROUP' as const, groupId: group.id, version: 1, productIds: group.productIds } } }
+    const model = buildAdvertisingWorkspaceModel(selection)
+    expect(model.detail?.metrics).toMatchObject({ spend: 975, totalProductSales: 8000, profitAfterAds: 525 })
+    expect(model.summary.find(item => item.id === 'tacos')?.value).toBeCloseTo(975 / 8000 * 100)
+    expect(model.notices).toContain('No recorded order activity for ads-only. Their reported ad spend is included.')
+
+    const individual = buildAdvertisingWorkspaceModel({
+      ...selection, query: { ...query, scope: { kind: 'PRODUCT', productId: 'ads-only' } },
+    })
+    expect(individual.summary.find(item => item.id === 'profitAfterAds')?.value).toBe(-75)
+    expect(individual.summary.find(item => item.id === 'tacos')?.value).toBeNull()
+
+    const ambiguous = buildAdvertisingWorkspaceModel({
+      ...selection, source: sponsoredWorkspaceSource(sourceReport, new Map(), new Set(['ads-only'])),
+    })
+    expect(ambiguous.summary.find(item => item.id === 'profitAfterAds')?.value).toBeNull()
   })
   it('uses page one for the first 30 results and clamps stale page choices', () => {
     const source = sponsoredWorkspaceSource({ ...report, rows: Array.from({ length: 35 }, (_, index) => row(`sku${index}`, 35 - index, 100, '2026-11-10', `c${index}`)) })
@@ -38,7 +101,7 @@ describe('advertising workspace model orchestration', () => {
     expect(second.query.page).toBe(2)
     expect(second.campaigns).toHaveLength(5)
   })
-  it('uses compatible principal for TACOS and retains seven-day total sales including cross-sales', () => {
+  it('uses order-date sales for TACOS and retains seven-day total sales including cross-sales', () => {
     const model = buildAdvertisingWorkspaceModel({ ...fixture(), query: { ...query, view: 'products' } })
     expect(model.summary.find(item => item.id === 'tacos')?.value).toBeCloseTo(1000 / 12000 * 100)
     expect(model.summary.find(item => item.id === 'acos')?.value).toBeCloseTo(1000 / 6000 * 100)
@@ -84,6 +147,7 @@ describe('advertising workspace model orchestration', () => {
     expect(model.products).toEqual([])
     expect(model.summary.every(item => item.value === null)).toBe(true)
     const outside = buildAdvertisingWorkspaceModel({ ...fixture(), query: { ...query, from: '2026-08-01', to: '2026-08-31' } })
-    expect(outside.summary.every(item => item.value === null)).toBe(true)
+    expect(outside.summary.find(item => item.id === 'totalProductSales')?.value).toBe(12000)
+    expect(outside.summary.filter(item => item.id !== 'totalProductSales').every(item => item.value === null)).toBe(true)
   })
 })

@@ -6,7 +6,7 @@ import type { SkuProfitSummary } from '../core/analytics/orderProfit'
 function baselineInputs(baseline: ScenarioBaseline) {
   return {
     price: String(baseline.price), unitCost: String(baseline.unitCost),
-    returns: String(baseline.returnRate * 100), ads: String(baseline.adSpend ?? 0), units: String(baseline.units),
+    returns: String(baseline.returnRate * 100), adRate: String(baseline.adSpendRate * 100), units: String(baseline.units),
   }
 }
 
@@ -16,14 +16,14 @@ function Scenario({ baseline, money }: { baseline: ScenarioBaseline; money: (val
   const values = { ...actual, ...edits }
   const result = Object.values(values).every(value => value.trim()) && calculateProfitScenario(baseline, {
     price: Number(values.price), unitCost: Number(values.unitCost), returnRate: Number(values.returns) / 100,
-    adSpend: Number(values.ads), units: Number(values.units),
+    adSpendRate: Number(values.adRate) / 100, units: Number(values.units),
   })
   return <>
     <p>Baseline contribution {money(baseline.contribution)} across {baseline.units} {baseline.units === 1 ? 'unit' : 'units'}.</p>
-    {baseline.adSpend === null ? <p>Baseline excludes advertising because matched spend is unavailable. You can enter expected spend.</p> : null}
+    {baseline.adSpend === null ? <p>Baseline excludes advertising because matched spend is unavailable. Enter an expected ad spend percentage.</p> : null}
     <div className="seller-feature-fields">
       {([['price', 'Selling price per unit'], ['unitCost', 'Product cost per unit'], ['returns', 'Return rate (%)'],
-        ['ads', 'Total ad spend'], ['units', 'Units sold']] as const).map(([key, label]) =>
+        ['adRate', 'Ad spend (% of gross sales)'], ['units', 'Units sold']] as const).map(([key, label]) =>
         <label key={key}>{label}<input type="number" min="0" max={key === 'returns' ? 100 : undefined} step={key === 'units' ? 1 : 'any'}
           value={values[key]} onChange={event => setEdits({ ...edits, [key]: event.target.value })} /></label>)}
       <button type="button" className="secondary" onClick={() => setEdits({})}>Reset to baseline</button>
@@ -34,7 +34,7 @@ function Scenario({ baseline, money }: { baseline: ScenarioBaseline; money: (val
       <div><dt>Break-even price</dt><dd>{result.breakEvenPrice === null ? 'Unavailable' : money(result.breakEvenPrice)}</dd></div>
       <div><dt>Units to match baseline contribution</dt><dd>{result.unitsToMatch ?? 'Unavailable'}</dd></div>
     </dl> : <p>Enter nonnegative values, a return rate from 0–100%, and a positive whole unit count.</p>}</div>
-    <p>Estimates use historical refund and cost recovery per return. Other fees and adjustments stay fixed per unit, and total ad spend stays fixed as volume changes.</p>
+    <p>Estimates use historical refund and cost recovery per return. Other fees and adjustments stay fixed per unit. Ad spend is a percentage of projected gross sales before returns and changes with price and units sold.</p>
   </>
 }
 

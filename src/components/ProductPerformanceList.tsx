@@ -1,3 +1,4 @@
+import { FbaBadge } from './FbaBadge'
 import { ProductThumbnail } from './ProductThumbnail'
 import { ChoiceGroup } from './ChoiceGroup'
 import { useDeferredValue, useMemo, useState } from 'react'
@@ -12,8 +13,9 @@ const columns = [
   ['reimbursements', 'Reimbursements'], ['costs', 'Product costs'], ['margin', 'Profit margin'], ['profit', 'Profit'],
 ] as const
 type Column = typeof columns[number][0]
-export function ProductPerformanceList({ rows, formatMoney, onSelect, basis, dateLabel, mode, full = false, onViewAll, previousProducts = [], comparisonRange, comparisonCoverage = 'UNVERIFIED', onRequestHistory, comparisonAsOf }: {
+export function ProductPerformanceList({ rows, fbaSkus, formatMoney, onSelect, basis, dateLabel, mode, full = false, onViewAll, previousProducts = [], comparisonRange, comparisonCoverage = 'UNVERIFIED', onRequestHistory, comparisonAsOf }: {
   basis: string; dateLabel: string; mode: 'FINANCIAL' | 'ADVERTISING'; full?: boolean; onViewAll?: () => void;
+  fbaSkus?: ReadonlySet<string>
   rows: readonly SellerProductOverview[]; formatMoney: (value: number) => string; onSelect: (sku: string) => void
   comparisonAsOf?:string;
   onRequestHistory?: () => Promise<unknown>; historyBusy?: boolean;
@@ -45,7 +47,7 @@ export function ProductPerformanceList({ rows, formatMoney, onSelect, basis, dat
     {full ? <details className="product-column-picker"><summary>Columns</summary><fieldset><legend>Visible product metrics</legend>{columns.map(([key,label]) => <label key={key}><input type="checkbox" checked={selectedColumns.includes(key)} disabled={selectedColumns.length === 1 && selectedColumns.includes(key)} onChange={event => setSelectedColumns(current => event.target.checked ? [...current,key] : current.filter(value => value !== key))}/>{label}</label>)}</fieldset></details> : null}</div>
     <div className="table-scroll" aria-busy={query !== deferredQuery}><table><thead><tr><th className="product-column">Product</th>{shown.map(([key,label]) => <th key={key}>{key === 'profit' ? advertising ? 'Profit after ads' : 'Profit before ads' : label}</th>)}{advertising ? <><th>Reported ad spend</th><th>ACOS</th></> : null}</tr></thead><tbody>{visible.map(({row,figures,comparison}) => {
       const amount = advertising ? row.contribution : row.product.missingCost ? null : row.product.profitBeforeAds
-      return <tr key={row.sku}><td className="product-column"><button className="seller-product-link" title={row.name ?? row.sku} onClick={() => onSelect(row.sku)}><ProductThumbnail key={row.imageUrl ?? row.sku} url={row.imageUrl} /><span><strong>{row.name ?? row.sku}</strong>{row.name ? <small>{row.sku}</small> : null}</span><span className="product-open-arrow" aria-hidden="true">›</span></button></td>
+      return <tr key={row.sku}><td className="product-column"><button className="seller-product-link" title={row.name ?? row.sku} onClick={() => onSelect(row.sku)}><ProductThumbnail key={row.imageUrl ?? row.sku} url={row.imageUrl} /><span><strong>{row.name ?? row.sku}</strong>{row.name || fbaSkus?.has(row.sku) ? <small>{row.name ? row.sku : null} {fbaSkus?.has(row.sku) ? <FbaBadge /> : null}</small> : null}</span><span className="product-open-arrow" aria-hidden="true">›</span></button></td>
       {shown.map(([key]) => <td key={key}>
         {key === 'sales' ? <>{formatMoney(row.product.grossSales)}{full && comparisonRange && showComparison ? <ProductComparison change={comparison.sales} formatValue={formatMoney}/> : null}</>
         : key === 'returns' ? <>{row.product.returnQuantity} <small>({row.product.returnRate.toFixed(1)}%)</small>{full && comparisonRange && showComparison ? <ProductComparison change={comparison.returnRate} formatValue={value=>`${value}%`}/> : null}</>

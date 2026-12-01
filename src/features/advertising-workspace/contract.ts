@@ -31,7 +31,8 @@ export interface AdvertisingChange {
   readonly favorable: boolean | null
 }
 export interface AdvertisingSummaryMetric {
-  readonly id: 'spend' | 'attributedSales' | 'acos' | 'roas' | 'tacos'
+  readonly id: 'spend' | 'attributedSales' | 'acos' | 'roas' | 'tacos' | 'breakEvenTacos' | 'breakEvenAcos'
+    | 'totalProductSales' | 'profitAfterAds' | 'profitAfterAdsMargin' | 'adSpendHeadroom' | 'otherProductSalesShare'
   readonly label: string
   readonly value: number | null
   readonly format: 'MONEY' | 'PERCENT' | 'MULTIPLIER'

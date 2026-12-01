@@ -82,6 +82,9 @@
 - [x] Integrate Antigravity UI after READY handoff, correct one-based pagination and null money displays, retain product context in nested campaign details, add modal keyboard containment/focus return and touch sizing.
 - [x] Focused calculations/source regressions and isolated/app browser checks passed, including 375px/1280px, persistence after reload and weighted group ratios.
 - [x] Add authoritative campaign/target/bid metadata (ADR-090); manual group scopes are implemented.
+- [x] Add break-even TACOS and ACOS to Ads summary cards using pre-ad contribution and scope totals, with complete costs and compatible financial coverage.
+- [x] Add scoped combined sales, profit after recorded charges and ads, profit margin, ad spend headroom, and other-SKU sales share to Ads summary cards.
+- [x] Use Dashboard order-date sales for Ads sales and TACOS. Apply later linked financial activity to the original order period.
 - [ ] Add automatic catalog-parent families.
 - [x] Review and integrate Antigravity's responsive UI, validate source evidence and package signed Android 0.2.13 / versionCode 23 / bridge 12. Certificate matches 0.2.12; staged reports/bridge manifest verified and known Ads secrets absent from the archive.
 - [x] Owner-requested wireless install of 0.2.13 completed on 2026-11-20 at 192.168.29.216:44427 using adb install -r; confirmed versionCode 23/versionName 0.2.13 and brought the app to the foreground.
@@ -521,6 +524,8 @@ The earlier referenced-GST allocation item is superseded by ADR-049.
 
 ### Local seller tools (ADR-064)
 
+- [x] In-app label PDF preview with sheet navigation and zoom.
+- [x] Adjustable four-up label scale and millimetre offsets for varying pre-cut A4 sticker sheets.
 - [x] Report-independent Tools destination with Amazon PDF Cutter, desktop/mobile navigation and ordered multi-file selection.
 - [x] Browser worker rewrite of the Python cutter: original barcode pixels, four-up A4, complete product names, ordered quantities and merged product rows.
 - [x] Optional matching packing-list PDF/CSV, duplicate/layout/quantity validation, cancellation and local downloads.

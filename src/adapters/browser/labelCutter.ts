@@ -1,4 +1,4 @@
-import type { CutterMessage, CutterOptions, CutterResult } from '../amazon-labels/types'
+import type { CutterMessage, CutterOptions, CutterRequest, CutterResult, LabelPreviewMessage } from '../amazon-labels/types'
 
 export function startLabelCutter(files: File[], options: CutterOptions, progress: (message: string) => void) {
   const controller = new AbortController()
@@ -31,8 +31,25 @@ export function startLabelCutter(files: File[], options: CutterOptions, progress
         }
       }
       worker.onerror = () => { worker?.terminate(); reject(new Error('The PDF tool could not finish. Try a smaller batch or reload the page.')) }
-      worker.postMessage({ inputs, options, fonts: { normal, bold } }, [...inputs.map(input => input.bytes), normal, bold])
+      worker.postMessage({ type: 'cut', inputs, options, fonts: { normal, bold } } satisfies CutterRequest, [...inputs.map(input => input.bytes), normal, bold])
     })().catch(reject)
   })
   return { result, cancel() { controller.abort(); worker?.terminate(); rejectJob(new DOMException('Cancelled', 'AbortError')) } }
+}
+
+
+export function startLabelPreview(pdf: Uint8Array<ArrayBuffer>, pageIndex: number) {
+  let previewWorker: Worker | undefined
+  const result = new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
+    const worker = new Worker(new URL('../../workers/labelCutter.worker.ts', import.meta.url), { type: 'module' })
+    previewWorker = worker
+    worker.onmessage = ({ data }: MessageEvent<LabelPreviewMessage>) => {
+      worker.terminate()
+      if (data.type === 'preview') resolve(data.png)
+      else reject(new Error(data.message))
+    }
+    worker.onerror = () => { worker.terminate(); reject(new Error('Could not render the PDF preview.')) }
+    worker.postMessage({ type: 'preview', pdf, pageIndex } satisfies CutterRequest)
+  })
+  return { result, cancel: () => previewWorker?.terminate() }
 }
