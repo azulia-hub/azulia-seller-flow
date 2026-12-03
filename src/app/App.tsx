@@ -68,7 +68,7 @@ import { ProfitBridge } from '../components/ProfitBridge'
 import { summarizeOrders, summarizeProductProfitability, summarizeSkuProfit } from '../core/analytics/orderProfit'
 import { summarizeReturns } from '../core/analytics/returnSummary'
 import { compareImports, profileDataset, type StoredImport } from '../core/imports/importHistory'
-import { loadImports, saveImport } from '../adapters/browser/importStore'
+import { loadImports, replaceImports, saveImport } from '../adapters/browser/importStore'
 import { AppShell } from './AppShell'
 import type { AppPage } from './navigation'
 import { GlobalFilters } from '../components/GlobalFilters'
@@ -86,7 +86,8 @@ import { buildFeeAudit } from '../core/analytics/feeAudit'
 import { FeeAuditPanel } from '../features/fees/FeeAuditPanel'
 import { buildAuditWorkbook } from '../core/export/auditWorkbook'
 import { downloadWorkbook } from '../adapters/browser/downloadWorkbook'
-import { downloadBackup, restoreBackup } from '../adapters/browser/backupStore'
+import { downloadBackup } from '../adapters/browser/backupStore'
+import { parseBackupBundle } from '../core/backup/backupBundle'
 import { countFinancialRecords, indexOrderHistory, selectOrderCohort, buildCohortFinancials } from '../core/analytics/orderLifecycle'
 import { OrderLifecycleSnapshot } from '../components/OrderLifecycleSnapshot'
 import type { SponsoredProductsReport } from '../core/advertising/types'
@@ -733,11 +734,24 @@ export function App() {
   }
 
   async function importBackup(file: File) {
-    const restored = await restoreBackup(await file.text())
-    setImports([...restored.imports].sort((a, b) => b.importedAt.localeCompare(a.importedAt)))
-    await deviceSettings.save({ costs: [...restored.costs], rules: [...restored.classificationRules] })
-    const current = restored.imports[0]
+    const restored = parseBackupBundle(await file.text())
+    const reports = [...restored.imports].sort((a, b) => b.importedAt.localeCompare(a.importedAt))
+    const saved = await deviceSettings.save({ costs: [...restored.costs], rules: [...restored.classificationRules] })
+    if (!saved) throw new Error('Backup settings could not be saved. Report history was kept. See the settings save error for details.')
+    try {
+      await replaceImports(reports)
+    } catch {
+      throw new Error('Product costs and classification rules were restored, but report history could not be replaced.')
+    }
+    setImports(reports)
+    const current = reports[0]
     if (current) openImport(current)
+    else {
+      setDataset(null)
+      setRawDataset(null)
+      setCurrentImportId(null)
+      setFileName('')
+    }
   }
 
   function navigateWorkspace(page: AppPage) {

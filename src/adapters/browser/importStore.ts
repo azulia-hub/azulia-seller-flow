@@ -47,9 +47,14 @@ export async function replaceImports(items: readonly StoredImport[]): Promise<vo
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(storeName, 'readwrite')
     const store = transaction.objectStore(storeName)
-    store.clear()
-    items.forEach(item => store.put(item))
     transaction.oncomplete = () => { database.close(); resolve() }
-    transaction.onerror = () => { database.close(); reject(transaction.error ?? new Error('Could not restore report history.')) }
+    transaction.onabort = () => { database.close(); reject(transaction.error ?? new Error('Could not restore report history.')) }
+    try {
+      store.clear()
+      items.forEach(item => store.put(item))
+    } catch (error) {
+      transaction.abort()
+      reject(error)
+    }
   })
 }

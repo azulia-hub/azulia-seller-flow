@@ -13,6 +13,17 @@ const events: CanonicalFinancialEvent[] = [
 const dataset: CanonicalDataset = { source: 'test', events, quality: { source: 'test', sourceRowCount: 4, normalizedEventCount: 4, unknownTransactionTypes: ['Mystery'], unclassifiedEventCount: 1, missingKeys: { orderId: 0, sku: 0, date: 0 }, reconciliation: { supported: true, sourceTotal: 0, normalizedTotal: 0, difference: 0, reconciled: true } } }
 
 describe('audit workbook', () => {
+  it.each([['BLOCK', null], ['ASSUME_ZERO', 87]] as const)('applies %s to profit on every sheet', (missingCostPolicy, expected) => {
+    const workbook = buildAuditWorkbook({ dataset, events, costs: [], missingCostPolicy, fileName: 'report.csv' })
+    const [summary, skus, orders] = workbook.sheets.slice(1, 4)
+    expect(summary.rows.find(row => row[0] === 'Business profit')?.[1]).toBe(expected)
+    expect(orders.rows[0][orders.headers.indexOf('Profit')]).toBe(expected)
+    expect(skus.rows[0][skus.headers.indexOf('Product operating profit after booked ads')]).toBe(expected)
+    expect(skus.rows[0][skus.headers.indexOf('Margin %')]).toBe(expected)
+    expect(orders.rows[0][orders.headers.indexOf('Cost status')]).toBe('Incomplete')
+    expect(skus.rows[0][skus.headers.indexOf('Cost status')]).toBe('Missing')
+  })
+
   it('exports financial detail and proves settlement exclusion without dropping unknowns', () => {
     const workbook = buildAuditWorkbook({ dataset, events, costs: [{ sku: 'SKU-1', unitCost: 40, updatedAt: '' }], missingCostPolicy: 'BLOCK', fileName: 'report.csv' })
     expect(workbook.sheets.map(sheet => sheet.name)).toEqual(['Read me', 'Summary', 'SKUs', 'Orders', 'Returns', 'Fees', 'Reconciliation', 'Unclassified'])
