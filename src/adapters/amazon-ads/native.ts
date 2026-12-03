@@ -80,6 +80,13 @@ async function report(profileId: string, kind: AdsReportKind) {
   return { kind, profileId, revision: index.revision, report: reading }
 }
 
+export async function savedAndroidAdsReport(): Promise<SponsoredProductsReport | null> {
+  const status = await nativeRequest<NativeStatus>('ads.status', { kind: 'advertisedProduct' })
+  if (!status.configured || !status.profileId) return null
+  const saved = (await report(status.profileId, 'advertisedProduct')).report
+  return saved && 'minDate' in saved ? saved as SponsoredProductsReport : null
+}
+
 export const nativeAdsFetch: typeof fetch = async (input, init) => {
   const signal = init?.signal
   signal?.throwIfAborted()

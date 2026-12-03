@@ -12,6 +12,7 @@ import { syncAndroidAds } from '../adapters/amazon-ads/native'
 import { currentPreferences, applyPreferences } from '../adapters/preferences/runtime'
 import type { DeviceSettings } from '../core/settings/deviceSettings'
 import { resolveTimePeriod } from '../core/analytics/timePeriods'
+import { notifyAdvertisingProductAlerts, notifyFinancialProductAlerts, notifySavedTrafficAlerts } from './productAlerts'
 interface Intent { requestedThrough?:number; from?:string;to?:string;force?:boolean;orderIds?:string[];budgetMs?:number }
 let busy=false,activeRange={from:'',to:''}
 async function run(intent:Intent={}) {
@@ -47,7 +48,12 @@ async function run(intent:Intent={}) {
     try { reviewsPending=(await runReviewCycle({get:readDeviceEntry,put:writeDeviceEntry},{account,orders:reviewOrders(source.orders??[],source.records),freshOrdersAt:hostedView().state?.recentOrdersCheckedAt??null},nativeReviewTransport,async value=>(await nativeRequest<{delivered:boolean}>('reviews.notify',{...value})).delivered)).pending } catch { /* Reviews are optional and sending is opt-in. */ }
     if(!reviewsPending) {
       try { await nativeRequest('engine.phase',{phase:'inventory',message:'Updating stock; financial results are saved…'});const alerts=await syncInventory(account,source,{get:readDeviceEntry,put:writeDeviceEntry},(job,signal)=>androidAmazon({action:'inventory',...job},signal),Boolean(intent.force));if(alerts.length)await nativeRequest('inventory.notify',{account,alerts}) } catch { /* Financial completion is independent from optional stock access. */ }
-      try { await syncAndroidAds() } catch { /* Ads has separate persisted errors/jobs; financial and review work remain independent. */ }
+      await syncAndroidAds().catch(() => {})
+      await Promise.allSettled([
+        notifyAdvertisingProductAlerts(account, today),
+        notifyFinancialProductAlerts(source, settings, today),
+        notifySavedTrafficAlerts(account),
+      ])
     }
     const error=hostedView().error
     await nativeRequest('engine.completed',{reviewsPending,ordersThrough:hostedView().state?.recentOrdersThrough??'',ordersCheckedAt:hostedView().state?.recentOrdersCheckedAt??'',ordersFresh:Date.parse(hostedView().state?.recentOrdersThrough??'')>=requiredThrough-1000,revision:source.revision,error:error||'',message:error?'Saved available data; Amazon will be checked again automatically.':hostedView().state?.jobs.some(job=>job.scope===`${range.from}/${range.to}`)?'Results saved. Remaining history continues automatically.':'Latest downloaded data and calculations are saved.'})

@@ -50,3 +50,4 @@ export function advertisingEfficiencySignals(dataset: AdvertisingDataset, covera
   compare(coverage.to < matureEnd ? coverage.to : matureEnd, true)
   return alerts
 }
+export const adsEfficiencyIssue = { cpc: 'Cost per click rose', spend: 'Ad spend rose', purchaseRate: 'Ad purchase rate fell', acos: 'ACOS rose' }

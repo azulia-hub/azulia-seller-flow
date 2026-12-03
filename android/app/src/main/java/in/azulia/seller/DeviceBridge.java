@@ -8,7 +8,7 @@ import java.util.concurrent.Executors;
 
 /** One-way capabilities: no arbitrary URLs, filesystem paths, SQL, or secret-reading method. */
 final class DeviceBridge {
-    static final int VERSION=13;
+    static final int VERSION=14;
     private final Activity activity;
     private final android.content.Context context;
     private final HeadlessSync.Listener engine;
@@ -125,6 +125,7 @@ final class DeviceBridge {
                 if(!closed&&imageQueued.compareAndSet(false,true))media.execute(()->{try(DeviceDatabase alerts=new DeviceDatabase(context)){OrderAlerts.images(context,alerts,account);}catch(Exception ignored){}finally{imageQueued.set(false);}});
                 return response;
             }
+            case "products.notify": InventoryAlerts.showProducts(context,input);return new JSONObject().put("saved",true);
             case "inventory.notify": InventoryAlerts.show(context,input);return new JSONObject().put("saved",true);
             case "workspace.head": return database.workspaceHead(input.getString("key"));
             case "workspace.get": return database.workspaceGet(input.getString("key"));

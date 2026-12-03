@@ -22,6 +22,18 @@ delivered units. The decomposition identifies the largest adverse recorded
 amount per unit. Fees per sold unit and classified return rates remain
 available when profit is gated by missing costs.
 
+Listing traffic uses two consecutive, completed seven-day Sales and Traffic
+by Child Item CSV exports. Reports match by child ASIN and preserve both source
+files in the connected account's workspace. A missing row or metric remains
+unknown. Android evaluates the saved traffic comparison and covered advertising
+and financial data, and remembers active product issues by account, source,
+product and metric so a recurring sync stays quiet.
+
+FBM restock alerts use the Amazon listing quantity. A known quantity below
+five opens a restock alert regardless of demand history. A known quantity of
+five or higher rearms the alert. An incomplete scan or an unknown quantity
+does not establish recovery.
+
 ## Weekly Amazon payout
 
 The Dashboard requests recent settlement groups through the account-scoped Amazon

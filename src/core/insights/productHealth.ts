@@ -22,6 +22,12 @@ export interface ProductHealthAlert {
   readonly signals: readonly ProductHealthSignal[]
 }
 
+export const financialIssue = { profit: 'Profit per delivered unit fell', fees: 'Fees per sold unit rose', rto: 'RTO rate rose', customerReturns: 'Customer return rate rose' }
+
+export function productHealthEvidenceRange(today: string): DateRange {
+  return { from: shiftDate(today, -28), to: shiftDate(today, -1) }
+}
+
 function profitContributor(now: SkuProfitSummary, old: SkuProfitSummary) {
   const components = (p: SkuProfitSummary) => {
     const known = [
@@ -86,7 +92,7 @@ export function detectProductHealthAlerts(input: {
   const end = shiftDate(input.today, -followUpDays - 1)
   const range = { from: shiftDate(end, -6), to: end }
   const previousRange = previousEqualRange(range)
-  const evidenceRange = { from: previousRange.from, to: shiftDate(input.today, -1) }
+  const evidenceRange = productHealthEvidenceRange(input.today)
   if (productHistoryCoverage(evidenceRange, input.financialCoverage, input.purchaseCoverage, input.offsetMinutes) !== 'DOWNLOADED') return []
 
   function summarize(dates: DateRange) {

@@ -133,10 +133,39 @@
   align-items: center;
 }
 
-.delivery-alerts { display: grid; gap: 10px; margin: 12px 0; padding: 16px; }
+.page-header-action .product-alert-trigger {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  color: var(--text); border-color: #c48b36; white-space: nowrap;
+}
+.product-alert-trigger > span { color: #bc791e; }
+.product-alert-trigger > strong, .delivery-issue {
+  padding: 2px 7px; border-radius: 6px; background: #fff0ce; color: #734400;
+}
+.delivery-issue.urgent { background: #ffe3df; color: #991f23; }
+.delivery-alerts {
+  width: min(640px, calc(100% - 24px)); max-height: 85dvh; box-sizing: border-box;
+  padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--panel); color: var(--text); box-shadow: 0 20px 70px #0004;
+}
+.delivery-alerts[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.delivery-alerts::backdrop { background: #0007; }
+.delivery-alerts > header {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 16px; border-bottom: 1px solid var(--line);
+}
+.delivery-alerts > header button { flex: none; }
+.delivery-alert-list { overflow: auto; overscroll-behavior: contain; padding: 0 16px; }
 .delivery-alerts h2, .delivery-alerts h3, .delivery-alerts p { margin: 0; }
 .delivery-alerts h2 { font-size: 17px; }
-.delivery-alert { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.delivery-alert { display: grid; gap: 6px; padding: 12px 0; font-size: 13px; overflow-wrap: anywhere; }
+.delivery-alert + .delivery-alert { border-top: 1px solid var(--line); }
+.delivery-alert-issues { display: flex; flex-wrap: wrap; gap: 4px; }
+.delivery-issue { font-size: 12px; }
 .delivery-alert h3 { font-size: 14px; }
-.delivery-alert small, .delivery-alerts > p { color: var(--muted); }
-.delivery-alert .text-btn { justify-self: start; min-height: 32px; }
+.delivery-alert small { color: var(--muted); }
+.delivery-alert .text-btn { justify-self: start; min-height: 44px; }
+.traffic-alert-import { border-top: 1px solid var(--line); padding: 12px 0; font-size: 13px; }
+.traffic-alert-import form, .traffic-alert-import label { display: grid; gap: 6px; }
+.traffic-alert-import form { margin-top: 10px; gap: 10px; }
+.traffic-alert-import input { min-width: 0; max-width: 100%; }
+.traffic-alert-import button { justify-self: start; }
