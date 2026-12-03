@@ -23,6 +23,7 @@ export interface AdvertisingViewQuery {
   readonly sortSelected?: boolean
   readonly page: number
 }
+export type AdvertisingDateRange = Pick<AdvertisingViewQuery, 'from' | 'to'>
 export type AdvertisingSortQuery = Pick<AdvertisingViewQuery, 'sort' | 'direction' | 'sortSelected'>
 export type SearchTermQuery = Pick<AdvertisingViewQuery, 'search' | 'searchTermField' | 'sort' | 'direction' | 'sortSelected'>
 export interface AdvertisingChange {
@@ -100,6 +101,7 @@ export interface AdvertisingCrossSale {
   readonly evidence: string
 }
 export interface AdvertisingDetailModel {
+  readonly range?: AdvertisingDateRange
   readonly searchTermMoneyDecimals?: number
   readonly imageUrl?: string | null
   readonly imageAsin?: string | null
@@ -148,6 +150,7 @@ export interface AdvertisingWorkspaceModel {
   readonly totalRows: number
   readonly pageSize: number
   readonly detail: AdvertisingDetailModel | null
+  readonly searchTermDetail?: AdvertisingDetailModel | null
 }
 export interface AdvertisingWorkspaceViewProps {
   readonly model: AdvertisingWorkspaceModel
@@ -155,6 +158,9 @@ export interface AdvertisingWorkspaceViewProps {
   readonly onQueryChange: (patch: Partial<AdvertisingViewQuery>) => void
   readonly onOpenEntity: (entity: AdvertisingEntity) => void
   readonly onCloseDetail: () => void
+  readonly termRange?: AdvertisingDateRange
+  readonly onTermRangeChange?: (range: AdvertisingDateRange) => void
+  readonly onCloseSearchTerm?: () => void
   readonly onRefresh: () => void
   readonly onOpenSettings: () => void
   readonly onOpenFinancialProduct: (productId: string) => void

@@ -1,5 +1,27 @@
 # Seller Analytics — Architecture
 
+## Product delivery alerts
+
+The Dashboard compares the previous Ads report day to a 14-day product baseline.
+A delivery alert requires at least 100 median daily impressions and a drop of at
+least 75%. The source must cover the whole comparison window and show delivered
+account traffic on the comparison day. Daily observations are grouped by ASIN
+in the application adapter. Inventory snapshots supply timestamped fulfillment
+evidence independently. Alerts are advisory and open the Ads workspace for the
+observed dates. The evaluator uses cached connected reads.
+
+Efficiency compares two covered seven-day blocks using weighted ratios.
+CPC and spend use closed report dates. Conversion and ACOS use only days
+whose attribution windows had elapsed when the report was observed. Both
+periods need at least 20 clicks for a product.
+
+Product health compares consecutive seven-day purchase cohorts with 14 days
+of recorded follow-up per order. Both purchase and financial history must be
+covered. Per-SKU profit comparisons require complete costs and positive
+delivered units. The decomposition identifies the largest adverse recorded
+amount per unit. Fees per sold unit and classified return rates remain
+available when profit is gated by missing costs.
+
 ## Weekly Amazon payout
 
 The Dashboard requests recent settlement groups through the account-scoped Amazon
@@ -58,7 +80,11 @@ Search terms match buyer text, reported targets and campaign/ad-group labels in
 the worker. The search scope can limit matches to buyer text or targets. Keyword
 typos can match by one edit, with literal hits first under the default sort.
 The selector sums the complete filtered result before pagination and recalculates
-ACOS from total spend and attributed sales.
+ACOS from total spend and attributed sales. Search-term investigations use a
+separate date query over the exact campaign, ad group, target and term identity.
+The workspace keeps the originating list mounted and uses browser history for
+return navigation. Requests for earlier term evidence use only the search-term
+report source and its existing coverage window.
 
 `calculateWorkspace.ts` orchestrates financial/Ads/recommendation selectors in
 `workspace.worker.ts`. The React adapter keeps one request in flight, coalesces

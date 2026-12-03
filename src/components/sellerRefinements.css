@@ -132,3 +132,11 @@
   gap: .25rem;
   align-items: center;
 }
+
+.delivery-alerts { display: grid; gap: 10px; margin: 12px 0; padding: 16px; }
+.delivery-alerts h2, .delivery-alerts h3, .delivery-alerts p { margin: 0; }
+.delivery-alerts h2 { font-size: 17px; }
+.delivery-alert { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.delivery-alert h3 { font-size: 14px; }
+.delivery-alert small, .delivery-alerts > p { color: var(--muted); }
+.delivery-alert .text-btn { justify-self: start; min-height: 32px; }

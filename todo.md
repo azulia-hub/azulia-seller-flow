@@ -2,7 +2,7 @@
 
 ## Easy Ship labels into PDF Cutter — deferred
 
-- [ ] Add **Get labels** for selected, already-scheduled Easy Ship orders. Retrieve Amazon’s shipping-label PDF and pass it directly to the existing PDF Cutter for four-up A4 output. Keep pickup schedules as they are.
+- [x ] Add **Get labels** for selected, already-scheduled Easy Ship orders. Retrieve Amazon’s shipping-label PDF and pass it directly to the existing PDF Cutter for four-up A4 output. Keep pickup schedules as they are.
 - [ ] Request **Direct to Consumer Shipping (Restricted)** for Azulia’s SP-API app, or verify access through an existing **Tax Invoicing (Restricted)** role. After approval, reauthorize SP-API and replace only its refresh token. Preserve the separate Amazon Ads authorization and cache. Token rotation changes Azulia’s Orders and Finance cache key, so check how to retain that history before replacing the token.
 - [ ] Retest with the approved role. The live check returned **200 OK** with an empty Easy Ship label feed list and **403 Unauthorized** for label reports. Verify the Restricted Data Token download and run a real PDF through the cutter before enabling the feature. [Amazon Easy Ship report requirements](https://developer-docs.amazon/sp-api/lang-US/docs/report-type-values-easy-ship)
 

@@ -5,9 +5,9 @@ import { useAdvertisingCalculation } from './useAdvertisingCalculation'
 import type { AdvertisingCalculationInput } from './calculateWorkspace'
 import { useAdsCatalog } from './useAdsCatalog'
 import { VisibleAdsAsins } from '../../features/advertising-workspace/ui/VisibleAsins'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AdvertisingWorkspaceView } from '../../features/advertising-workspace/ui/AdvertisingWorkspaceView'
-import type { AdvertisingGroup, AdvertisingEntity, AdvertisingViewQuery, AdvertisingWorkspaceViewProps } from '../../features/advertising-workspace/contract'
+import type { AdvertisingDateRange, AdvertisingGroup, AdvertisingEntity, AdvertisingViewQuery, AdvertisingWorkspaceViewProps } from '../../features/advertising-workspace/contract'
 import type { CanonicalFinancialEvent } from '../../core/data/types'
 import type { ProductCost } from '../../core/costs/types'
 import type { MissingCostPolicy } from '../../core/costs/calculateCosts'
@@ -54,6 +54,30 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
     scope: props.initialProduct ? { kind: 'PRODUCT', productId: props.initialProduct } : { kind: 'ACCOUNT' }, search: '', sort: 'SPEND', direction: 'DESC', page: 1 }))
   const [entity, setEntity] = useState<AdvertisingEntity | null>(props.initialProduct ? { kind: 'PRODUCT', id: props.initialProduct } : null)
   const [detailContext, setDetailContext] = useState<AdvertisingQuery | null>(null)
+  const termHistoryKey = useId()
+  const [term, setTerm] = useState<{ id: string; range: AdvertisingDateRange } | null>(null)
+  const termEntry = useRef<typeof term>(null)
+  const termOpen = useRef(false)
+  const termOrigin = useRef<{ trigger: HTMLElement | null; drawer: HTMLElement | null; scroll: number } | null>(null)
+  useEffect(() => {
+    function restoreTerm(event: PopStateEvent) {
+      if (event.state?.azuliaSearchTerm === termHistoryKey) {
+        termOpen.current = true
+        setTerm(termEntry.current)
+      } else if (termOpen.current) {
+        termOpen.current = false
+        setTerm(null)
+        const origin = termOrigin.current
+        if (origin) requestAnimationFrame(() => {
+          if (origin.drawer?.isConnected) origin.drawer.scrollTop = origin.scroll
+          else if (!origin.drawer) window.scrollTo({ top: origin.scroll, behavior: 'instant' })
+          origin.trigger?.focus({ preventScroll: true })
+        })
+      }
+    }
+    window.addEventListener('popstate', restoreTerm)
+    return () => window.removeEventListener('popstate', restoreTerm)
+  }, [termHistoryKey])
   const [detailAsins, setDetailAsins] = useState<readonly string[]>([])
   const [refresh, setRefresh] = useState(0), [queryError, setQueryError] = useState<string | null>(null)
   const [groupState, setGroupState] = useState<{ key: string; entry: AdvertisingGroupEntry } | null>(null), [groupError, setGroupError] = useState<string | null>(null)
@@ -62,7 +86,7 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
   const connected = props.connection.enabled && props.connection.supported && Boolean(status?.configured && props.report?.id === `ads-api:${status.profileId}`)
   useEffect(() => { if (props.connection.enabled) void props.connection.requestRange(false, { from: query.from, to: query.to }) }, [props.connection.requestRange, props.connection.enabled, query.from, query.to])
   const configuration = useAdsEntities(status?.profileId ?? null, connected, refresh)
-  const supplemental = useSupplementalAds({ enabled: connected, profileId: status?.profileId ?? null, from: query.from, to: query.to, refresh })
+  const supplemental = useSupplementalAds({ enabled: connected, profileId: status?.profileId ?? null, from: query.from, to: query.to, refresh, termRange: term?.range })
   useEffect(() => {
     let current = true
     setGroupKey(null); setGroupError(null)
@@ -89,21 +113,25 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
     sourceOrders: props.sourceOrders, includeCustomerTax: props.includeCustomerTax, estimateMissingPrices: props.estimateMissingPrices,
     coverage: props.financialCoverage, uploadedFrom: props.financialFrom, uploadedTo: props.financialTo, compatible: props.financialCompatible,
   }), [props.events, props.costs, props.policy, props.sourceOrders, props.includeCustomerTax, props.estimateMissingPrices, props.financialCoverage, props.financialFrom, props.financialTo, props.financialCompatible])
-  const calculationInput = useMemo<AdvertisingCalculationInput>(() => ({ source, query, detailContext, advertiser: status?.accountName ?? 'Selected report', asOf: new Date().toISOString(),
+  const calculationInput = useMemo<AdvertisingCalculationInput>(() => ({ source, query, detailContext, searchTermSelection: term, advertiser: status?.accountName ?? 'Selected report', asOf: new Date().toISOString(),
     financialInput, skuAliases, productNames: props.productNames, groups, selectedEntity: entity, supplemental: supplementalSources, entities: configuration?.snapshot, refreshing: false, error: null,
-  }), [source, query, detailContext, status?.accountName, financialInput, skuAliases, props.productNames, groups, entity, supplementalSources, configuration?.snapshot])
+  }), [source, query, detailContext, term, status?.accountName, financialInput, skuAliases, props.productNames, groups, entity, supplementalSources, configuration?.snapshot])
   const calculation = useAdvertisingCalculation(calculationInput)
   const reviewedModel = calculation.model
   const visibleAsins = [...detailAsins, ...[...(query.view === 'products' ? reviewedModel?.products ?? [] : []), ...(query.view === 'searchTerms' ? reviewedModel?.searchTerms ?? [] : [])].flatMap(item => item.imageAsin ? [item.imageAsin] : [])]
   if (reviewedModel?.detail?.imageAsin) visibleAsins.push(reviewedModel.detail.imageAsin)
+  if (reviewedModel?.searchTermDetail?.imageAsin) visibleAsins.unshift(reviewedModel.searchTermDetail.imageAsin)
   const catalog = useAdsCatalog(status?.profileId ?? null, connected, visibleAsins.slice(0, 60))
   const image = (sku: string, asin?: string | null) => props.productImages?.get(sku) ?? (asin ? catalog[asin]?.imageUrl : null) ?? null
   const imageRow = (item: NonNullable<typeof reviewedModel>['products'][number]) => ({ ...item, imageUrl: image(item.entity.id, item.imageAsin) })
   const displayModel = reviewedModel ? { ...reviewedModel,
     query: { ...reviewedModel.query, sort: query.sort, direction: query.direction, sortSelected: query.sortSelected, search: query.search, searchTermField: query.searchTermField },
-    products: reviewedModel.products.map(imageRow), searchTerms: reviewedModel.searchTerms.map(imageRow), canRefresh: Boolean(props.connection.enabled && props.connection.supported && status?.configured), refreshing: calculation.pending || status?.state === 'syncing', error: calculation.error ?? queryError ?? groupError ?? props.connection.error ?? status?.error ?? null, notices: [...reviewedModel.notices, ...(supplemental?.errors ?? []), ...(configuration?.errors ?? []), ...(!connected && props.report ? ['Workbook mode: supplemental API sources are not combined with this uploaded report.'] : []), 'Financial sales follow order dates. Later linked refunds and fees update product contribution when synced. Product contribution excludes ad GST and unassigned account expenses.', ...[...new Set(Object.values(catalog).flatMap(item => item.error ? [`Image lookup: ${item.error}`] : []))].slice(0, 2)], detail: reviewedModel.detail ? { ...reviewedModel.detail,
+    products: reviewedModel.products.map(imageRow), searchTerms: reviewedModel.searchTerms.map(imageRow), canRefresh: Boolean(props.connection.enabled && props.connection.supported && status?.configured), refreshing: calculation.pending || status?.state === 'syncing', error: calculation.error ?? queryError ?? groupError ?? props.connection.error ?? status?.error ?? null, notices: [...reviewedModel.notices, ...(supplemental?.errors ?? []), ...(configuration?.errors ?? []), ...(!connected && props.report ? ['Workbook mode: supplemental API sources are not combined with this uploaded report.'] : []), 'Financial sales follow order dates. Later linked refunds and fees update product contribution when synced. Product contribution excludes ad GST and unassigned account expenses.', ...[...new Set(Object.values(catalog).flatMap(item => item.error ? [`Image lookup: ${item.error}`] : []))].slice(0, 2)], detail: entity && reviewedModel.detail ? { ...reviewedModel.detail,
     imageUrl: image(reviewedModel.detail.entity.id, reviewedModel.detail.imageAsin), targets: reviewedModel.detail.targets.map(item => ({ ...item, imageUrl: image('', item.imageAsin) })), products: reviewedModel.detail.products.map(imageRow), searchTerms: reviewedModel.detail.searchTerms.map(imageRow),
     crossSales: reviewedModel.detail.crossSales.map(item => ({ ...item, advertisedImageUrl: image(item.advertisedProduct, item.advertisedAsin), purchasedImageUrl: image(item.purchasedProduct ?? '', item.purchasedAsin) })),
+  } : null, searchTermDetail: term && reviewedModel.searchTermDetail?.entity.id === term.id ? { ...reviewedModel.searchTermDetail,
+    imageUrl: image(term.id, reviewedModel.searchTermDetail.imageAsin),
+    notices: [...reviewedModel.searchTermDetail.notices, ...(supplemental?.termError ? [supplemental.termError] : []), ...(supplemental?.errors.filter(error => error.startsWith('searchTerm:')) ?? [])],
   } : null } : null
   function changeQuery(patch: Partial<AdvertisingViewQuery>) {
     const next = { ...query, ...patch }
@@ -113,6 +141,17 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
     if (patch.scope || patch.campaignId !== undefined) setEntity(null)
   }
   function openEntity(next: AdvertisingEntity) {
+    if (next.kind === 'SEARCH_TERM') {
+      const entry = { id: next.id, range: { from: displayModel?.query.from ?? query.from, to: displayModel?.query.to ?? query.to } }
+      const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      const drawer = trigger?.closest<HTMLElement>('.adsw-detail-drawer') ?? null
+      termOrigin.current = { trigger, drawer, scroll: drawer?.scrollTop ?? window.scrollY }
+      termOpen.current = true
+      termEntry.current = entry
+      window.history.pushState({ ...window.history.state, azuliaSearchTerm: termHistoryKey }, '')
+      setTerm(entry)
+      return
+    }
     if (entity) {
       const context: AdvertisingQuery = detailContext ?? { from: query.from, to: query.to, scope: query.scope, campaignId: query.campaignId }
       const group = entity.kind === 'GROUP' ? groups.find(item => item.id === entity.id) : null
@@ -130,6 +169,11 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
     if (group) { setQuery(current => ({ ...current, scope: { kind: 'GROUP', groupId: group.id, version: group.version, productIds: group.productIds }, page: 1 })); setEntity({ kind: 'GROUP', id: group.id }) }
   }
   if (!displayModel) return <section role="status" className="workspace-loading">{calculation.error ?? 'Preparing advertising results…'}</section>
-  return <VisibleAdsAsins.Provider value={setDetailAsins}><AdvertisingWorkspaceView model={displayModel} formatMoney={props.formatMoney} onQueryChange={changeQuery} onOpenEntity={openEntity} onCloseDetail={() => { setEntity(null); setDetailContext(null) }} onOpenSettings={props.onOpenSettings} onOpenFinancialProduct={props.onOpenFinancialProduct} onSaveGroup={saveGroup}
+  return <VisibleAdsAsins.Provider value={setDetailAsins}><AdvertisingWorkspaceView model={displayModel} formatMoney={props.formatMoney} onQueryChange={changeQuery} onOpenEntity={openEntity} onCloseDetail={() => { setEntity(null); setDetailContext(null) }} termRange={term?.range} onTermRangeChange={range => {
+    if (term) { termEntry.current = { ...term, range }; setTerm(termEntry.current) }
+  }} onCloseSearchTerm={() => {
+    if (window.history.state?.azuliaSearchTerm === termHistoryKey) window.history.back()
+    else setTerm(null)
+  }} onOpenSettings={props.onOpenSettings} onOpenFinancialProduct={props.onOpenFinancialProduct} onSaveGroup={saveGroup}
     onRefresh={() => { void props.connection.refresh({ from: query.from, to: query.to }); setRefresh(value => value + 1) }} /></VisibleAdsAsins.Provider>
 }

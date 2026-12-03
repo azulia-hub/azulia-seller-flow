@@ -1,10 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 
 /** Keyboard containment and focus return for the workspace's modal investigations. */
 export function useDialogFocus(open: boolean, close: () => void) {
   const root = useRef<HTMLDivElement>(null), onClose = useRef(close)
   onClose.current = close
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open || !root.current) return
     const element = root.current, previous = document.activeElement as HTMLElement | null
     const focusable = () => [...element.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')].filter(item => item.getClientRects().length > 0)
@@ -28,7 +28,7 @@ export function useDialogFocus(open: boolean, close: () => void) {
     return () => {
       element.removeEventListener('keydown', keydown)
       document.removeEventListener('keydown', handleOutsideEscape)
-      if (previous?.isConnected) previous.focus()
+      if (previous?.isConnected) previous.focus({ preventScroll: true })
     }
   }, [open])
   return root

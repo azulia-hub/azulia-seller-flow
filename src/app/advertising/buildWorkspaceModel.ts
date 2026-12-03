@@ -1,11 +1,11 @@
 import { selectSearchTermRows } from '../../features/advertising-workspace/searchTermRows'
 import { sortPerformanceRows } from '../../features/advertising-workspace/sortPerformanceRows'
 import { getIndiaToday } from '../../core/sync/planner'
-import { aggregateAdvertisingFacts, advertisingDimensions, compareAdvertisingMetrics, summarizeAdvertisingPerformance, joinAdvertisingFinancials, type AdvertisingDataset, type AdvertisingFinancialProduct, type AdvertisingMetrics, type AdvertisingQuery } from '../../core/advertising/workspace'
+import { aggregateAdvertisingFacts, advertisingDimensions, indexAdvertisingFacts, compareAdvertisingMetrics, summarizeAdvertisingPerformance, joinAdvertisingFinancials, type AdvertisingDataset, type AdvertisingFinancialProduct, type AdvertisingMetrics, type AdvertisingQuery } from '../../core/advertising/workspace'
 import { rankAdvertisingEfficiency, rankAdvertisingLosses } from '../../core/insights/focusAnalysis'
 import type { AdsWorkspaceSource } from '../../adapters/amazon-ads/workspaceSource'
-import type { AdvertisingDetailModel, AdvertisingEntity, AdvertisingEntityRow, AdvertisingFinding, AdvertisingGroup, AdvertisingSummaryMetric, AdvertisingTrendPoint, AdvertisingViewQuery, AdvertisingWorkspaceModel } from '../../features/advertising-workspace/contract'
-import { supplementalModel, type WorkspaceSupplementalSources } from './supplementalModel'
+import type { AdvertisingDateRange, AdvertisingDetailModel, AdvertisingEntity, AdvertisingEntityRow, AdvertisingFinding, AdvertisingGroup, AdvertisingSummaryMetric, AdvertisingTrendPoint, AdvertisingViewQuery, AdvertisingWorkspaceModel } from '../../features/advertising-workspace/contract'
+import { searchTermDimensions, searchTermRow, supplementalModel, type WorkspaceSupplementalSources } from './supplementalModel'
 
 export interface WorkspaceFinancialContext {
   readonly products: readonly AdvertisingFinancialProduct[]
@@ -29,6 +29,7 @@ export interface BuildAdvertisingWorkspaceInput {
   readonly refreshing: boolean
   readonly error: string | null
   readonly supplemental?: WorkspaceSupplementalSources
+  readonly searchTermSelection?: { readonly id: string; readonly range: AdvertisingDateRange } | null
   readonly detailContext?: AdvertisingQuery | null
 }
 const views = [{ id: 'overview', label: 'Overview' }, { id: 'campaigns', label: 'Campaigns' }, { id: 'products', label: 'Products' }] as const
@@ -75,7 +76,7 @@ export function buildAdvertisingWorkspaceModel(input: BuildAdvertisingWorkspaceI
   const { source, query } = input, dataset = source?.dataset ?? emptyDataset
   const analysisQuery: AdvertisingQuery = { from: query.from, to: query.to, scope: query.scope, campaignId: query.campaignId }
   const base = aggregateAdvertisingFacts(dataset, analysisQuery)
-  const supplemental = supplementalModel(source, input.supplemental ?? {}, analysisQuery, { searchTerms: query.view === 'searchTerms' || input.selectedEntity?.kind === 'SEARCH_TERM', targets: false, crossSales: false })
+  const supplemental = supplementalModel(source, input.supplemental ?? {}, analysisQuery, { searchTerms: query.view === 'searchTerms', targets: false, crossSales: false })
   const previous = priorRange(query), sourceCovers = (range: { from: string; to: string }) => Boolean(source && source.coveredFrom <= range.from && source.coveredTo >= range.to)
   const fullCoverage = sourceCovers(query), previousCoverage = sourceCovers(previous)
   const hasCoveredDates = Boolean(source && source.coveredFrom <= query.to && source.coveredTo >= query.from)
@@ -204,11 +205,36 @@ export function buildAdvertisingWorkspaceModel(input: BuildAdvertisingWorkspaceI
       notices: [...detailSupplemental.notices, ...(detailNotice ? [detailNotice] : []), 'Other-product sales alone do not establish parent membership. Cross-sales are already included in total attributed sales.', 'Current configured bids and status require authoritative metadata; actual CPC is not a bid.'],
       availableSections: [...(entity.kind === 'CAMPAIGN' ? ['summary', 'products'] as const : ['summary', 'campaigns'] as const), ...(input.supplemental?.searchTerm ? ['searchTerms'] as const : []), ...(input.supplemental?.targeting ? ['targets'] as const : []), ...(input.supplemental?.purchasedProduct ? ['crossSales'] as const : [])] }
   }
-  if (input.selectedEntity?.kind === 'SEARCH_TERM') {
-    const row = supplemental.searchTerms.find(item => item.entity.id === input.selectedEntity!.id)
-    if (row) detail = { entity: row.entity, title: row.name, subtitle: row.subtitle ?? '', summary: summary(row.metrics, {}, 'Search terms have no defensible financial sales denominator.'), metrics: row.metrics,
-      campaigns: [], products: [], searchTerms: [row], targets: [], crossSales: [], trend: [], notices: [row.note ?? '', ...supplemental.notices], availableSections: ['summary'] }
+  const termSelection = input.searchTermSelection ?? (input.selectedEntity?.kind === 'SEARCH_TERM' ? { id: input.selectedEntity.id, range: query } : null)
+  const termSource = input.supplemental?.searchTerm
+  let searchTermDetail: AdvertisingDetailModel | null = null
+  if (termSelection && termSource) {
+    const facts = indexAdvertisingFacts(termSource.dataset, searchTermDimensions).get(termSelection.id)
+    if (facts?.length) {
+      const { from, to } = termSelection.range
+      const range = { from, to }
+      const termQuery: AdvertisingQuery = { ...range, scope: { kind: 'ACCOUNT' } }
+      const termDataset = { ...termSource.dataset, facts }
+      const result = aggregateAdvertisingFacts(termDataset, termQuery)
+      const incomplete = termSource.coveredFrom > from || termSource.coveredTo < to
+      const metrics = incomplete && !result.includedFactIds.length ? {
+        ...result.metrics, spend: null, attributedSales: null, promotedSales: null, otherProductSales: null,
+        impressions: null, clicks: null, purchases: null, units: null,
+      } : result.metrics
+      const row = searchTermRow(termSource, termSelection.id, facts[0], metrics)
+      const notices = row.note ? [row.note] : []
+      if (incomplete) {
+        notices.push(`Search-term report coverage is partial for these dates (${termSource.coveredFrom} – ${termSource.coveredTo}).`)
+      }
+      if (!result.includedFactIds.length) notices.push('No search-term observations are available for these dates.')
+      searchTermDetail = { entity: row.entity, title: row.name, subtitle: row.subtitle ?? '', imageAsin: row.imageAsin, range,
+        summary: summary(metrics, {}, 'Search terms have no defensible financial sales denominator.'), metrics,
+        campaigns: [], products: [], searchTerms: [], targets: [], crossSales: [],
+        trend: advertisingDimensions(termDataset, termQuery, 'date').map(item => ({ date: item.id!, metrics: item.metrics })).sort((a, b) => a.date.localeCompare(b.date)),
+        notices, availableSections: ['summary'] }
+    }
   }
+  if (!input.searchTermSelection && input.selectedEntity?.kind === 'SEARCH_TERM') detail = searchTermDetail
   const choices = new Map<string, string>()
   for (const [id] of source?.products ?? []) choices.set(id, productName(id))
   for (const product of input.financial?.products ?? []) choices.set(product.productId, productName(product.productId))
@@ -221,5 +247,5 @@ export function buildAdvertisingWorkspaceModel(input: BuildAdvertisingWorkspaceI
     basisLabel: 'Sales by order date · SP spend before GST · 7-day click attribution', comparisonLabel: comparable ? `${previous.from} – ${previous.to}` : null,
     notices, summary: summary(hasCoveredDates ? metrics : { ...metrics, spend: null, attributedSales: null, acos: null, roas: null, tacos: null }, changes, reasons.sales, fullCoverage, reasons.contribution), findings, trend,
     campaigns: query.view === 'campaigns' ? campaigns.slice(start, start + pageSize) : query.view === 'overview' ? campaigns.slice(0, 5) : [], products: query.view === 'products' ? products.slice(start, start + pageSize) : [],
-    searchTerms: searchTerms.slice(start, start + pageSize), searchTermTotals, groups: input.groups, productChoices: [...choices].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)), totalRows, pageSize, detail }
+    searchTerms: searchTerms.slice(start, start + pageSize), searchTermTotals, groups: input.groups, productChoices: [...choices].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)), totalRows, pageSize, detail, searchTermDetail: input.searchTermSelection ? searchTermDetail : null }
 }

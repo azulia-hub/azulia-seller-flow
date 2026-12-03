@@ -5,12 +5,12 @@ import type { AdsEntitySnapshot } from '../../adapters/amazon-ads/entities'
 import type { AdsWorkspaceSource } from '../../adapters/amazon-ads/workspaceSource'
 import type { AdvertisingEntityRow, AdvertisingWorkspaceModel, AdvertisingDetailModel } from '../../features/advertising-workspace/contract'
 import { campaignConfiguration, configuredTargets } from './entityModel'
-import type { WorkspaceSupplementalSources } from './supplementalModel'
+import { searchTermDimensions, type WorkspaceSupplementalSources } from './supplementalModel'
 
 export function enrichWorkspaceModel(model: AdvertisingWorkspaceModel, source: AdsWorkspaceSource | null, supplemental: WorkspaceSupplementalSources, entities: AdsEntitySnapshot | undefined, asOf: string, detailContext?: AdvertisingQuery | null): AdvertisingWorkspaceModel {
   const cutoff = new Date(Date.parse(asOf) + 330 * 60000 - (source?.dataset.attributionDays ?? 7) * 86400000).toISOString().slice(0, 10)
   const baseQuery: AdvertisingQuery = { ...model.query }, targetAcos = model.query.targetAcos ?? 30
-  const searchIndex = supplemental.searchTerm && (model.searchTerms.length || model.detail?.searchTerms.length) ? indexAdvertisingFacts(supplemental.searchTerm.dataset, ['campaignId', 'adGroupId', 'targetId', 'searchTerm']) : new Map()
+  const searchIndex = supplemental.searchTerm && (model.searchTerms.length || model.detail?.searchTerms.length) ? indexAdvertisingFacts(supplemental.searchTerm.dataset, searchTermDimensions) : new Map()
   const findNegatives = searchIndex.size && entities ? indexNegativeTargeting(entities) : null
   const targetIndex = supplemental.targeting && model.detail ? indexAdvertisingFacts(supplemental.targeting.dataset, ['campaignId', 'adGroupId', 'targetId']) : new Map()
   const campaignIndex = new Map(entities?.campaigns?.rows.map(row => [String(row.campaignId), campaignConfiguration(entities, String(row.campaignId))]) ?? [])

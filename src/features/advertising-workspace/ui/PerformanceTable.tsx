@@ -1,3 +1,4 @@
+import { CopyValue } from '../../../components/CopyValue'
 import type { AdvertisingPerformanceTotals } from '../../../core/advertising/workspace'
 import { Fragment, useId, useState } from 'react'
 import type { AdvertisingEntity, AdvertisingEntityRow, AdvertisingSortQuery } from '../contract'
@@ -78,7 +79,7 @@ function PerformanceRow({ row, kind, formatMoney, onOpenEntity, expanded, onTogg
   return <Fragment>
     <tr className={`adsw-performance-row${expanded ? ' is-expanded' : ''}`}>
       <td className="adsw-performance-identity" data-label={kind === 'campaign' ? 'Campaign' : kind === 'product' ? 'Product / SKU' : 'Customer Search Term'}>
-        <div className="adsw-performance-name"><button type="button" className="adsw-entity-link" aria-label={row.name} onClick={() => onOpenEntity(row.entity)}><AdsIdentity name={row.name} imageUrl={row.imageUrl} asin={row.imageAsin} /></button>{kind === 'campaign' ? <CampaignStatus status={row.status} /> : null}</div>
+        <div className="adsw-performance-name"><button type="button" className="adsw-entity-link" aria-label={row.name} onClick={() => onOpenEntity(row.entity)}><AdsIdentity name={row.name} imageUrl={row.imageUrl} asin={row.imageAsin} /></button>{kind === 'searchTerm' ? <CopyValue label={row.imageAsin ? 'ASIN' : 'search term'} value={row.name} /> : null}{kind === 'campaign' ? <CampaignStatus status={row.status} /> : null}</div>
         {row.negativeMatches?.length ? <span className="adsw-badge-status is-negative">Negative</span> : null}
         {row.subtitle ? <span className="adsw-performance-context" title={row.subtitle}>{row.subtitle}</span> : null}
       </td>
@@ -100,7 +101,7 @@ function PerformanceRow({ row, kind, formatMoney, onOpenEntity, expanded, onTogg
           {row.change ? <div><dt>Change</dt><dd className={row.change.favorable === true ? 'is-favorable' : row.change.favorable === false ? 'is-unfavorable' : ''}>{formatChange(row.change)}</dd></div> : null}
         </dl>
         {row.subtitle ? <p className="adsw-expanded-context">{row.subtitle}</p> : null}
-        {kind === 'searchTerm' ? <dl className="adsw-term-context"><div><dt>Target &amp; Match</dt><dd>{row.target || 'Unavailable'}{row.matchType ? ` · ${row.matchType}` : ''}</dd></div><div><dt>Attribution Scope</dt><dd>{row.attributionScope === 'DIRECT' ? 'Direct SKU' : row.attributionScope === 'SHARED_AD_GROUP' ? 'Shared ad group' : 'Unavailable'}</dd></div></dl> : null}
+        {kind === 'searchTerm' ? <dl className="adsw-term-context"><div><dt>Target &amp; Match</dt><dd>{row.target || 'Unavailable'}{row.matchType ? ` · ${row.matchType}` : ''}{row.target && row.target !== row.name ? <> <CopyValue label="target" value={row.target} /></> : null}</dd></div><div><dt>Attribution Scope</dt><dd>{row.attributionScope === 'DIRECT' ? 'Direct SKU' : row.attributionScope === 'SHARED_AD_GROUP' ? 'Shared ad group' : 'Unavailable'}</dd></div></dl> : null}
         {row.negativeMatches?.length ? <dl className="adsw-term-context">
           {row.negativeMatches.map(match => <div key={JSON.stringify([match.scope, match.type, match.value])}>
             <dt>{match.scope} negative · {match.type}</dt>

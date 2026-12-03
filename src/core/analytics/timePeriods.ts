@@ -10,6 +10,8 @@ const monthStart = (date: Date, offset = 0) => new Date(Date.UTC(date.getUTCFull
 const monthEnd = (date: Date, offset = 0) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offset + 1, 0))
 const range = (from: Date, to: Date): DateRange => ({ from: key(from), to: key(to) })
 
+export const shiftDate = (date: string, days: number) => key(addDays(parse(date), days))
+
 export function recommendTimePeriod(minDate: string, maxDate: string): TimePeriodPreset {
   const days = Math.floor((parse(maxDate).getTime() - parse(minDate).getTime()) / 86400000) + 1
   return days <= 3 ? 'LAST_3_DAYS' : days <= 10 ? 'LAST_7_DAYS' : days <= 45 ? 'LAST_30_DAYS' : days <= 120 ? 'LAST_3_MONTHS' : days <= 240 ? 'LAST_6_MONTHS' : 'THIS_YEAR'

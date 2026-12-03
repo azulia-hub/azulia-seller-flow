@@ -20,6 +20,27 @@ describe('advertising workspace model orchestration', () => {
     expect(model.availableViews.map(item => item.id)).toContain('searchTerms')
     expect(model.detail?.availableSections).toContain('searchTerms')
   })
+  it('recalculates only the exact search-term identity across independent dates', () => {
+    const term = { campaignId: 'c1', adGroupId: 'g1', keywordId: 'k', keyword: 'desk', searchTerm: 'small desk', impressions: 50, clicks: 5, cost: 25, sales7d: 100, attributedSalesSameSku7d: 100, salesOtherSku7d: 0, purchases7d: 2, unitsSoldClicks7d: 2 }
+    const range = { from: '2026-10-20', to: '2026-10-31' }
+    const source = supplementalWorkspaceSource(replaceSupplementalWindow(null, { from: range.from, to: query.to }, [
+      { ...term, date: '2026-11-10' },
+      { ...term, date: '2026-10-20', cost: 40, sales7d: 80, clicks: 8, purchases7d: 1 },
+      { ...term, date: '2026-10-20', keywordId: 'other', cost: 99 },
+    ], '123', 'searchTerm', report.importedAt))
+    const input: BuildAdvertisingWorkspaceInput = { ...fixture(), query: { ...query, view: 'searchTerms' }, supplemental: { searchTerm: source } }
+    const initial = buildAdvertisingWorkspaceModel(input)
+    const id = initial.searchTerms[0].entity.id
+    const model = buildAdvertisingWorkspaceModel({ ...input, searchTermSelection: { id, range } })
+    expect(model.query).toEqual(initial.query)
+    expect(model.searchTerms).toEqual(initial.searchTerms)
+    expect(model.summary).toEqual(initial.summary)
+    expect(model.searchTermDetail).toMatchObject({ range, title: 'small desk', metrics: { spend: 40, attributedSales: 80, acos: 50, roas: 2, clicks: 8, cpc: 5, purchases: 1 } })
+    expect(model.searchTermDetail?.trend.map(point => point.date)).toEqual(['2026-10-20'])
+    const empty = buildAdvertisingWorkspaceModel({ ...input, searchTermSelection: { id, range: { from: '2026-09-01', to: '2026-09-10' } } })
+    expect(empty.searchTermDetail).toMatchObject({ title: 'small desk', metrics: { spend: null }, trend: [] })
+    expect(empty.searchTermDetail?.notices.join(' ')).toContain('coverage is partial')
+  })
   it('recomputes group ratios from totals and shows cross-sale evidence without extra spend', () => {
     const group = { id: 'family', name: 'Family', version: 1, origin: 'MANUAL' as const, productIds: ['white', 'walnut'] }
     const primary = sponsoredWorkspaceSource({ ...report, rows: report.rows.map(item => ({ ...item, advertisedAsin: item.advertisedSku === 'white' ? 'B000000001' : 'B000000002' })) })

@@ -1233,3 +1233,31 @@ html[data-theme='dark'] .adsw-badge-status.is-paused {
   }
   .adsw-root .adsw-performance-table .adsw-performance-totals > .adsw-total-spacer { display: none; }
 }
+
+.adsw-search-term-drawer {
+  overscroll-behavior: contain;
+}
+
+.adsw-term-dates {
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.adsw-term-dates label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.adsw-performance-name .copy-value {
+  flex: none;
+  font-size: 12px;
+}
+
+.adsw-performance-name .copy-value .text-btn {
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--accent);
+}

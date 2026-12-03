@@ -1,4 +1,4 @@
-import { aggregateAdvertisingFacts, advertisingBreakdown, type AdvertisingQuery } from '../../core/advertising/workspace'
+import { aggregateAdvertisingFacts, advertisingBreakdown, type AdvertisingFact, type AdvertisingMetrics, type AdvertisingQuery } from '../../core/advertising/workspace'
 import type { AdsWorkspaceSource } from '../../adapters/amazon-ads/workspaceSource'
 import type { AdvertisingCrossSale, AdvertisingEntityRow, AdvertisingTargetRow } from '../../features/advertising-workspace/contract'
 
@@ -8,6 +8,16 @@ export interface WorkspaceSupplementalSources {
   readonly purchasedProduct?: AdsWorkspaceSource | null
 }
 const label = (value: unknown) => typeof value === 'string' ? value : null
+
+export const searchTermDimensions = ['campaignId', 'adGroupId', 'targetId', 'searchTerm'] as const
+
+export function searchTermRow(source: AdsWorkspaceSource, id: string, fact: AdvertisingFact, metrics: AdvertisingMetrics): AdvertisingEntityRow {
+  const raw = fact.raw ?? {}
+  return { entity: { kind: 'SEARCH_TERM', id }, name: fact.searchTerm ?? 'Unknown search term', subtitle: `${source.campaigns.get(fact.campaignId ?? '')?.name ?? fact.campaignId} · ${source.adGroups.get(fact.adGroupId ?? '')?.name ?? 'Ad group unknown'}`,
+    imageAsin: /^B[A-Z0-9]{9}$/i.test(fact.searchTerm ?? '') ? fact.searchTerm!.toUpperCase() : null, metrics, change: null, status: null, attributionScope: 'SHARED_AD_GROUP',
+    target: label(raw.keyword) ?? label(raw.targeting), matchType: label(raw.matchType),
+    note: 'Reported at campaign/ad-group/target level. No individual SKU attribution is supplied.' }
+}
 
 /** Shared ad-group evidence is explicitly separate from SKU-attributed performance. */
 export function supplementalModel(primary: AdsWorkspaceSource | null, sources: WorkspaceSupplementalSources, query: AdvertisingQuery, sections = { searchTerms: true, targets: true, crossSales: true }) {
@@ -19,12 +29,9 @@ export function supplementalModel(primary: AdsWorkspaceSource | null, sources: W
   const notices: string[] = []
   if (productSelection && (sources.searchTerm || sources.targeting)) notices.push('Search terms and targets show whole shared ad groups observed for this selection. Their amounts are not allocated to individual SKUs and are not added to product totals.')
   for (const [kind, source] of Object.entries(sources)) if (source && (source.coveredFrom > query.from || source.coveredTo < query.to)) notices.push(`${kind} evidence has partial date coverage (${source.coveredFrom} – ${source.coveredTo}).`)
-  const searchTerms: AdvertisingEntityRow[] = sections.searchTerms && sources.searchTerm ? advertisingBreakdown(shared(sources.searchTerm), accountQuery, ['campaignId', 'adGroupId', 'targetId', 'searchTerm']).map(slice => {
-    const fact = slice.facts[0], raw = fact.raw ?? {}
-    return { entity: { kind: 'SEARCH_TERM', id: slice.id }, name: fact.searchTerm ?? 'Unknown search term', subtitle: `${sources.searchTerm!.campaigns.get(fact.campaignId ?? '')?.name ?? fact.campaignId} · ${sources.searchTerm!.adGroups.get(fact.adGroupId ?? '')?.name ?? 'Ad group unknown'}`,
-      imageAsin: /^B[A-Z0-9]{9}$/i.test(fact.searchTerm ?? '') ? fact.searchTerm!.toUpperCase() : null, metrics: slice.metrics, change: null, status: null, attributionScope: 'SHARED_AD_GROUP', target: label(raw.keyword) ?? label(raw.targeting), matchType: label(raw.matchType),
-      note: 'Reported at campaign/ad-group/target level. No individual SKU attribution is supplied.' }
-  }) : []
+  const termSource = sources.searchTerm
+  const searchTerms = sections.searchTerms && termSource ? advertisingBreakdown(shared(termSource), accountQuery, searchTermDimensions)
+    .map(slice => searchTermRow(termSource, slice.id, slice.facts[0], slice.metrics)) : []
   const targets: AdvertisingTargetRow[] = sections.targets && sources.targeting ? advertisingBreakdown(shared(sources.targeting), accountQuery, ['campaignId', 'adGroupId', 'targetId']).map(slice => {
     const raw = slice.facts[0].raw ?? {}
     return { id: slice.id, name: label(raw.keyword) ?? label(raw.targeting) ?? slice.facts[0].targetId ?? 'Unidentified target', matchType: label(raw.matchType), status: null, configuredBid: null, bidSource: 'UNKNOWN', observedAt: null, metrics: slice.metrics }

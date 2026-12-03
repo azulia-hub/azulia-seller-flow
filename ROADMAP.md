@@ -1,5 +1,14 @@
 # Seller Analytics — Roadmap
 
+## Sales-drop investigation
+
+- [x] Raise Dashboard product alerts for large drops in daily Sponsored Products impressions. Include timestamped FBA and seller-fulfilled listing evidence when available and link to the Ads investigation range.
+- [x] Flag higher CPC and spend, weaker mature Sponsored Products conversion and ACOS, and deterioration in SKU profit per delivered unit, fees, RTO and customer returns.
+- [ ] Add traffic, listing conversion and Featured Offer alert rules once the Sales and Traffic report is available. Add opt-in background notifications with duplicate suppression.
+
+- [ ] Verify account permissions and ingest daily Sales and Traffic evidence by ASIN, including sessions, unit session percentage and Featured Offer percentage.
+- [ ] Join tracked listing availability, offer evidence and Sponsored Products delivery by ASIN with source-specific timestamps and coverage.
+
 ## Desktop and Android layout improvements
 
 - [x] Bring dashboard KPIs ahead of operational snapshots, rebalance desktop KPI rows, and distinguish net marketplace proceeds from bank payouts.
@@ -58,6 +67,7 @@
 ## Advertising repair — ADR-090
 
 - [x] Show synced campaign and ad-group negative keywords and ASINs on matching Sponsored Products search-term rows.
+- [x] Add search-term and target copy actions, preserve the originating list on Back, and recalculate individual search-term details for an independent date range.
 
 - [x] Fetch authoritative campaign/ad-group/keyword/target/product-ad configuration with bounded pagination and device/profile-scoped complete snapshots; expose actual states and explicit/inherited bids.
 - [x] Correct cross-sale mapping to purchased-product halo sales/purchases/units; version report specification/cache namespace to refetch while retaining previous raw observations.
