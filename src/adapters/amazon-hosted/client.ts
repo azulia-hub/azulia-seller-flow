@@ -1,3 +1,4 @@
+import { syncTraffic } from '../amazon-traffic/sync'
 import {runReviewCycle} from '../amazon-reviews/service'
 import {reviewOrders} from '../amazon-reviews/orders'
 import type {ReviewOrder} from '../../core/review-requests/types'
@@ -595,6 +596,11 @@ export async function syncHosted(days: { from: string; to: string }, options?: {
         submit:async(id,attemptId,signal)=>{const result=await authorized('reviewSubmit',{orderId:id,attemptId},signal,false);if(result.accepted!==true)throw new Error('Amazon did not confirm review submission.')},
       })
     }catch{/* Optional reviews never fail financial sync; automatic sending starts off. */}
+    if (!androidDevice && !abort.signal.aborted) {
+      try {
+        await syncTraffic(account, inventoryStorage, (job, signal) => authorized('traffic', { ...job }, signal), abort.signal)
+      } catch { /* Optional traffic sync preserves completed readings. */ }
+    }
     const finalIssues = finalState.issues.length
     const remainingScopeJobs = finalState.jobs.filter(job => job.scope === scope)
     const recentPending = finalState.jobs.some(job => job.lane === 'recent')

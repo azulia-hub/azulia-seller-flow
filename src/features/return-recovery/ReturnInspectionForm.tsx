@@ -16,6 +16,7 @@ export interface ReturnInspectionFormProps {
   readonly returnDate?: string | null
   readonly currentInspection?: ReturnInspectionRecord | null
   readonly saving?: boolean
+  readonly saveError?: string
   readonly formatMoney?: (amount: number) => string
   readonly onSave: (record: ReturnInspectionRecord) => void
   readonly onClose: () => void
@@ -62,6 +63,7 @@ export function ReturnInspectionForm(props: ReturnInspectionFormProps) {
     returnDate,
     currentInspection,
     saving = false,
+    saveError,
     formatMoney = (val: number) => `₹${val.toLocaleString('en-IN')}`,
     onSave,
     onClose,
@@ -291,9 +293,9 @@ export function ReturnInspectionForm(props: ReturnInspectionFormProps) {
           </div>
         </section>
 
-        {errorMessage ? (
+        {errorMessage || saveError ? (
           <div className="recovery-alert recovery-alert-error" role="alert">
-            {errorMessage}
+            {errorMessage ?? saveError}
           </div>
         ) : null}
 

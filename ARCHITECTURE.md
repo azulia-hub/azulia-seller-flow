@@ -22,12 +22,19 @@ delivered units. The decomposition identifies the largest adverse recorded
 amount per unit. Fees per sold unit and classified return rates remain
 available when profit is gated by missing costs.
 
-Listing traffic uses two consecutive, completed seven-day Sales and Traffic
-by Child Item CSV exports. Reports match by child ASIN and preserve both source
-files in the connected account's workspace. A missing row or metric remains
-unknown. Android evaluates the saved traffic comparison and covered advertising
-and financial data, and remembers active product issues by account, source,
-product and metric so a recurring sync stays quiet.
+Listing traffic syncs Amazon's SP-API Sales and Traffic Business Report for
+two completed Monday–Sunday periods at child-ASIN grain. The account workspace
+retains the report ID, retry time, last completed metrics and any older CSV
+comparison. One transition per sync cycle preserves report progress across
+restarts. A missing row or metric remains unknown. The Amazon connection
+requires Brand Analytics and report access failures stay separate from sales
+and inventory sync. Android bridge 15 adds the fixed traffic report operation.
+Product alerts group matched evidence by ASIN and use exact SKU identity when
+its mapping is unavailable. Android sends one weekly digest for lower-priority
+alerts when enabled. Confirmed zero-stock transitions remain immediate.
+Traffic impact uses totals only across the same ASINs with known sessions and
+units in both periods, and splits the interaction equally between traffic and
+conversion.
 
 FBM restock alerts use the Amazon listing quantity. A known quantity below
 five opens a restock alert regardless of demand history. A known quantity of

@@ -82,7 +82,7 @@ export interface SkuProfitSummary {
   readonly profitMargin: number
   readonly roi: number
   readonly roas: number
-  readonly profitPerDeliveredUnit: number
+  readonly profitPerDeliveredUnit: number | null
   readonly breakEvenTacos: number
   readonly profitReady: boolean
   readonly missingCost: boolean
@@ -272,7 +272,7 @@ function summarizeSkuEvents(skuEvents: readonly CanonicalFinancialEvent[], sku: 
     profitMargin: summary.grossSales ? round(profit / summary.grossSales * 100) : 0,
     roi: cost.netCogs ? round(profit / cost.netCogs * 100) : 0,
     roas: summary.adsSpend ? round(summary.grossSales / summary.adsSpend) : 0,
-    profitPerDeliveredUnit: unitEconomics.profitPerDeliveredUnit ?? 0,
+    profitPerDeliveredUnit: unitEconomics.profitPerDeliveredUnit,
     breakEvenTacos: unitEconomics.breakEvenTacos ?? 0,
     profitReady: cost.profitReady,
     missingCost: cost.missingSkus.length > 0,
@@ -319,7 +319,11 @@ export function filterProductProfitability(items: readonly SkuProfitSummary[], s
   const key = spec.sort ?? 'PROFIT'
   const value = (item: SkuProfitSummary) => key === 'GROSS_SALES' ? item.grossSales : key === 'MARGIN' ? item.profitMargin : key === 'ROI' ? item.roi : key === 'RETURN_RATE' ? item.returnRate : key === 'NET_COGS' ? item.netCogs : key === 'PROFIT_PER_UNIT' ? item.profitPerDeliveredUnit : key === 'BREAK_EVEN_TACOS' ? item.breakEvenTacos : item.profit
   const direction = spec.direction === 'ASC' ? 1 : -1
-  return [...filtered].sort((left, right) => direction * (value(left) - value(right)) || left.sku.localeCompare(right.sku))
+  return [...filtered].sort((left, right) => {
+    const a = value(left), b = value(right)
+    if (a === null || b === null) return Number(a === null) - Number(b === null) || left.sku.localeCompare(right.sku)
+    return direction * (a - b) || left.sku.localeCompare(right.sku)
+  })
 }
 
 export function summarizeProductPortfolio(items: readonly SkuProfitSummary[], events: readonly CanonicalFinancialEvent[]) {

@@ -20,6 +20,7 @@ type Props = {
   readonly cohort: OrderCohort | null; readonly reportMinDate?: string; readonly reportMaxDate?: string
   readonly sponsoredAttribution: SponsoredProductsAttribution
   readonly sponsoredReport: SponsoredProductsReport | null; readonly sponsoredImporting: boolean; readonly sponsoredError: string | null
+  readonly onExportAudit?: () => void
   readonly onViewSponsored: () => void
   readonly onSponsoredFile: (file: File) => void | Promise<void>
   readonly onFile: (file: File) => void | Promise<void>
@@ -31,7 +32,8 @@ export function ReportsPage(props: Props) {
   const quality = props.dataset?.quality
   const orderCoverage = props.cohort ? summarizeCohortOrders(props.cohort) : null
   return <>
-    <PageHeader eyebrow="Reports" title="Manage your marketplace reports" description="Upload a new report, check that every rupee is accounted for, or compare saved reports over the same dates." action={<UploadZone onFile={props.onFile} loading={props.importing} />} />
+    <PageHeader eyebrow="Reports" title="Manage your marketplace reports" description="Upload a new report, check that every rupee is accounted for, or compare saved reports over the same dates." action={<><UploadZone onFile={props.onFile} loading={props.importing} />
+      {props.onExportAudit ? <button className="secondary" onClick={props.onExportAudit}>Export audit workbook</button> : null}</>} />
     <nav className="workspace-section-links" aria-label="Report sections">
       <a href="#report-sources">Report sources</a>
       {props.dataset ? <a href="#report-quality">Data quality</a> : null}

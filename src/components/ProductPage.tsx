@@ -1,3 +1,6 @@
+import { trafficChange } from '../core/insights/trafficChange'
+import { TrafficChangeSummary } from './TrafficChangeSummary'
+import type { SkuReturnSummary } from '../core/analytics/returnSummary'
 import { FbaBadge } from './FbaBadge'
 import { ProfitSimulator } from './ProfitSimulator'
 import { CopyValue } from './CopyValue'
@@ -9,11 +12,45 @@ import { SkuWorkspace } from './SkuWorkspace'
 import { SkuTrendChart } from './SkuTrendChart'
 import { ProductThumbnail } from './ProductThumbnail'
 import { compareProductPerformance, productPerformanceFigures, type HistoryCoverage } from '../core/analytics/productPerformance'
-import type { DateRange } from '../core/analytics/timePeriods'
+import { shiftDate, type DateRange } from '../core/analytics/timePeriods'
 import { ProductComparison } from './ProductComparison'
 import { productImage } from '../core/search/productTitles'
 
-export function ProductPage({ product, isFba, advertisingProduct, sponsored, title, basis, backLabel, formatMoney, onBack, onViewInventory, onViewAdvertising, previousProduct, comparisonCoverage = 'UNVERIFIED', comparisonRange,comparisonAsOf }: {
+import { useAmazonTraffic } from '../app/useAmazonTraffic'
+
+const trafficNumber = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 })
+
+function ProductTraffic({ account, asins }: { account: string; asins: readonly string[] }) {
+  const traffic = useAmazonTraffic(account)
+  const report = traffic?.value
+  const comparison = report?.previousRows ? trafficChange(report.previousRows, report.rows, asins) : null
+  const status = traffic?.error ?? report?.error
+  const matches = asins.flatMap(asin => {
+    const row = report?.rows[asin]
+    return row ? [{ asin, row }] : []
+  })
+  return <section aria-label="Traffic and conversion">
+    <h2>Traffic and conversion</h2>
+    {report?.end ? <p>Amazon Sales and Traffic · {shiftDate(report.end, -6)} – {report.end}</p> : null}
+    {matches.map(({ asin, row }) => <div key={asin}>
+      <h3>{asin}</h3>
+      <div className="product-page-metrics">
+        <article><span>Sessions</span><strong>{row.sessions === null ? '—' : trafficNumber.format(row.sessions)}</strong></article>
+        <article><span>Page views</span><strong>{row.pageViews === null ? '—' : trafficNumber.format(row.pageViews)}</strong></article>
+        <article><span>Conversion (unit session percentage)</span><strong>{row.conversion === null ? '—' : `${trafficNumber.format(row.conversion)}%`}</strong></article>
+      </div>
+    </div>)}
+    {comparison && report?.end ? <TrafficChangeSummary summary={comparison} end={report.end} /> : null}
+    {status ? <p role="status">{status}</p> : null}
+    {matches.length === 0 && !status ? <p role="status">{report?.end
+      ? 'No traffic data for this product in the latest report.'
+      : 'Waiting for the first Sales and Traffic report from Amazon.'}</p> : null}
+  </section>
+}
+
+export function ProductPage({ returnDetails, inspectionError, account, productAsins, product, isFba, advertisingProduct, sponsored, title, basis, backLabel, formatMoney, onBack, onViewInventory, onViewAdvertising, previousProduct, comparisonCoverage = 'UNVERIFIED', comparisonRange,comparisonAsOf }: {
+  returnDetails?: SkuReturnSummary; inspectionError?: string;
+  account: string | null; productAsins: readonly string[];
   comparisonAsOf?:string;
   onViewInventory?: () => void;
   onViewAdvertising?: () => void;
@@ -26,11 +63,11 @@ export function ProductPage({ product, isFba, advertisingProduct, sponsored, tit
   const ads = sponsored.skus.find(item => item.sku === product.sku)
   const economics = useMemo(() => ads && advertisingProduct ? buildSkuAdvertisingEconomics(advertisingProduct, ads) : null, [ads, advertisingProduct])
   const result = ads ? economics?.contributionAfterReportedAds ?? null : product.missingCost ? null : product.profitBeforeAds
-  const identity = useMemo(() => {
+  const image = useMemo(() => {
     const events = product.orders.flatMap(order => order.events).filter(event => event.sku === product.sku)
-    return { image: productImage(events), asins: events.flatMap(event => typeof event.raw?.asin === 'string' ? [event.raw.asin] : []) }
+    return productImage(events)
   }, [product])
-  const asins = [...new Set([...identity.asins, ...(ads?.asin.split(', ') ?? [])].filter(Boolean))]
+  const asins = [...new Set([...productAsins, ...(ads?.asin.split(', ') ?? [])].map(asin => asin.trim().toUpperCase()).filter(Boolean))]
 
 
   const figures = useMemo(() => productPerformanceFigures(product), [product])
@@ -40,7 +77,7 @@ export function ProductPage({ product, isFba, advertisingProduct, sponsored, tit
     <button className="product-page-back text-btn" onClick={onBack}>← Back to {backLabel}</button>
     <header className="product-page-header">
       <div className="product-page-identity" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-        <ProductThumbnail url={identity.image} />
+        <ProductThumbnail url={image} />
         <div>
           <span className="eyebrow">Product overview</span>
           <h1 ref={heading} tabIndex={-1}>{title || product.sku}</h1>
@@ -66,9 +103,17 @@ export function ProductPage({ product, isFba, advertisingProduct, sponsored, tit
       <article><span>Return rate</span><strong>{product.returnRate.toFixed(1)}%</strong><small>{product.returnQuantity.toLocaleString('en-IN')} units returned</small>{comparisonRange ? <ProductComparison change={comparison.returnRate} formatValue={value=>`${value}%`}/> : null}</article>
       <article><span>Net product cost</span><strong>{product.missingCost ? '—' : formatMoney(product.netCogs)}</strong><small>Current calculation reverses cost on refund; sellable recovery is not verified</small></article>
     </section>
+    {inspectionError ? <p role="alert">{inspectionError}</p> : null}
+    {returnDetails ? <section className="product-page-metrics" aria-label="Net return loss">
+      <article><span>Net return loss</span><strong>{formatMoney(returnDetails.returnLoss)}</strong><small>After return charges, reimbursements, and confirmed recovery</small></article>
+      <article><span>RTO loss</span><strong>{formatMoney(returnDetails.lossByType.RTO)}</strong></article>
+      <article><span>Customer return loss</span><strong>{formatMoney(returnDetails.lossByType.CUSTOMER_RETURN)}</strong></article>
+      {returnDetails.lossByType.UNKNOWN ? <article><span>Unclassified return loss</span><strong>{formatMoney(returnDetails.lossByType.UNKNOWN)}</strong></article> : null}
+    </section> : null}
+    {account ? <ProductTraffic key={account} account={account} asins={asins} /> : null}
     {onViewAdvertising ? <button className="text-btn" onClick={onViewAdvertising}>Investigate ads · campaigns, search terms & cross-sales →</button> : null}
     <div id="product-simulator"><ProfitSimulator product={product} adSpend={sponsored.status === 'AVAILABLE' && advertisingProduct === product && ads ? ads.spend : product.advertising || null} basis={basis} money={formatMoney} /></div>
     <section className="product-page-trend"><SkuTrendChart data={product.trend} formatMoney={formatMoney} /></section>
-    <SkuWorkspace previousProduct={comparisonRange ? previousProduct : undefined} product={product} advertisingProduct={advertisingProduct} sponsored={sponsored} financialBasis={basis} showSnapshot={false} formatMoney={formatMoney} />
+    <SkuWorkspace returnDetails={returnDetails} previousProduct={comparisonRange ? previousProduct : undefined} product={product} advertisingProduct={advertisingProduct} sponsored={sponsored} financialBasis={basis} showSnapshot={false} formatMoney={formatMoney} />
   </section>
 }

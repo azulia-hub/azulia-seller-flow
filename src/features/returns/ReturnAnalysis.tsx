@@ -1,5 +1,5 @@
 import { ChoiceGroup } from '../../components/ChoiceGroup'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { filterSkuReturns, summarizeReturns, type SkuReturnFilterSpec } from '../../core/analytics/returnSummary'
 import { ReturnCharts } from '../../components/ReturnCharts'
 import { downloadCsv } from '../../adapters/browser/downloadCsv'
@@ -7,7 +7,6 @@ import { ProductThumbnail } from '../../components/ProductThumbnail'
 import type { SellerProductOverview } from '../../core/advertising/sellerOverview'
 import type { ProductCost } from '../../core/costs/types'
 import { createProductCostResolver } from '../../core/costs/calculateCosts'
-import { inventoryStorage } from '../../adapters/amazon-inventory/storage'
 import {
   calculateRecoveryCost,
   calculateFinancialRecovery,
@@ -34,8 +33,9 @@ type Props = {
   products?: readonly SellerProductOverview[]
   account?: string | null
   costs?: readonly ProductCost[]
-  inspections?: Record<string, ReturnInspectionRecord>
-  onSaveInspection?: (record: ReturnInspectionRecord) => void
+  inspections: Record<string, ReturnInspectionRecord>
+  inspectionError?: string
+  onSaveInspection: (record: ReturnInspectionRecord) => Promise<boolean>
 }
 
 export function ReturnAnalysis({
@@ -46,7 +46,8 @@ export function ReturnAnalysis({
   products,
   account,
   costs,
-  inspections,
+  inspections: activeInspections,
+  inspectionError,
   onSaveInspection,
 }: Props) {
   const [viewMode, setViewMode] = useState<'INTELLIGENCE' | 'RECOVERY'>('INTELLIGENCE')
@@ -66,37 +67,25 @@ export function ReturnAnalysis({
 
   // --- Recovery State and Portfolio Logic ---
   const costResolver = useMemo(() => createProductCostResolver(costs ?? []), [costs])
-  const [internalInspections, setInternalInspections] = useState<Record<string, ReturnInspectionRecord>>({})
-  const [inspectionVersion, setInspectionVersion] = useState(0)
   const [recoverySearch, setRecoverySearch] = useState('')
   const [recoveryTab, setRecoveryTab] = useState<'ALL' | 'UNCONFIRMED' | 'REPAIRABLE' | 'DAMAGED_LOST' | 'REIMBURSEMENT_REVIEW'>('ALL')
+  const [savingInspection, setSavingInspection] = useState(false)
   const [selectedInspectItem, setSelectedInspectItem] = useState<ReturnItemRowData | null>(null)
 
   const effectiveAccount = account ?? 'default'
 
-  useEffect(() => {
-    if (inspections) return
-    let active = true
-    inventoryStorage.get<Record<string, ReturnInspectionRecord>>(`recovery-inspections:${effectiveAccount}`)
-      .then(res => {
-        if (!active) return
-        if (res.value) setInternalInspections(res.value)
-        setInspectionVersion(res.version)
-      })
-      .catch(() => {})
-    return () => { active = false }
-  }, [effectiveAccount, inspections])
-
-  const activeInspections = inspections ?? internalInspections
-
   const recoveryItems: ReturnItemRowData[] = useMemo(() => {
     return summary.orders.flatMap(order => {
-      const skus = order.sku ? order.sku.split(', ').filter(Boolean) : []
-      const effectiveSkus = skus.length ? skus : ['UNKNOWN']
-      const qtyPerSku = Math.max(1, Math.round(order.quantity / effectiveSkus.length))
-      const netPerSku = (order.refundValue + order.marketplaceCharges + order.netShipping + order.reimbursements) / effectiveSkus.length
-
-      return effectiveSkus.map(sku => {
+      if (order.orderId.startsWith('Unassigned row ')) return []
+      const items = new Map<string, { quantity: number; amount: number }>()
+      for (const item of order.items) {
+        if (!item.sku || !Number.isSafeInteger(item.quantity) || item.quantity < 1) continue
+        const entry = items.get(item.sku) ?? { quantity: 0, amount: 0 }
+        entry.quantity += item.quantity
+        entry.amount += item.shipping + item.fees + item.reimbursement - item.refundValue
+        items.set(item.sku, entry)
+      }
+      return [...items].map(([sku, { quantity: qtyPerSku, amount: netPerSku }]) => {
         const identity: ReturnItemIdentity = {
           sellerAccount: effectiveAccount,
           marketplace: 'amazon.in',
@@ -154,20 +143,10 @@ export function ReturnAnalysis({
   }, [recoveryItems, recoverySearch, recoveryTab])
 
   const handleSaveInspection = async (record: ReturnInspectionRecord) => {
-    const key = stableRecoveryKey(record.identity)
-    const next = { ...activeInspections, [key]: record }
-    if (onSaveInspection) {
-      onSaveInspection(record)
-    } else {
-      try {
-        const res = await inventoryStorage.put(`recovery-inspections:${effectiveAccount}`, next, inspectionVersion)
-        setInspectionVersion(res.version)
-        setInternalInspections(next)
-      } catch {
-        setInternalInspections(next)
-      }
-    }
-    setSelectedInspectItem(null)
+    setSavingInspection(true)
+    try {
+      if (await onSaveInspection(record)) setSelectedInspectItem(null)
+    } finally { setSavingInspection(false) }
   }
 
   const breakdown = [
@@ -178,6 +157,7 @@ export function ReturnAnalysis({
   const max = Math.max(1, ...breakdown.map((item) => item.quantity))
 
   return <>
+    {inspectionError && !selectedInspectItem ? <p className="profit-status" role="alert">{inspectionError}</p> : null}
     <section className="return-hero">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
         <div>
@@ -201,6 +181,7 @@ export function ReturnAnalysis({
 
     {viewMode === 'RECOVERY' ? (
       <>
+        <p className="metric-note">Physical inspections require a recorded order ID, SKU, and returned quantity.</p>
         <ReturnRecoverySummary
           summary={portfolioSummary}
           activeTab={recoveryTab}
@@ -223,6 +204,8 @@ export function ReturnAnalysis({
             productImage={selectedInspectItem.productImage}
             returnDate={selectedInspectItem.returnDate}
             currentInspection={selectedInspectItem.inspection}
+            saving={savingInspection}
+            saveError={inspectionError}
             onSave={handleSaveInspection}
             onClose={() => setSelectedInspectItem(null)}
           />
@@ -249,7 +232,10 @@ export function ReturnAnalysis({
         </section>
         <section className={`return-quality ${summary.classificationCoverage < 100 || summary.missingCostOrderCount ? 'warning' : 'good'}`}><strong>{summary.classificationCoverage.toFixed(1)}% classified · {summary.dateCoverage.from ?? '—'} to {summary.dateCoverage.to ?? '—'}</strong><span>{summary.missingCostOrderCount ? `${summary.missingCostOrderCount} returned orders have missing costs. Loss is understated for those orders. ` : ''}Customer-return classification can change if a later Easy Ship reversal is imported.</span></section>
         <ReturnCharts summary={summary} />
-        <section className="panel table-panel sku-return-table"><div className="panel-head"><div><small>SKU return performance</small><h3>Returns categorized by product</h3><p>Click a SKU for its metrics, graphs, and order-level profit view.</p></div><button className="text-btn" onClick={() => downloadCsv(`${fileName}-return-skus.csv`, ['SKU','Sold','Returned','Return rate %','RTO units','Customer units','Refund value','COGS recovered','Reimbursements','Return loss','Reliability'], filteredSkus.map((sku) => [sku.sku,sku.soldQuantity,sku.returnedQuantity,sku.returnRate,sku.rtoQuantity,sku.customerReturnQuantity,sku.refundValue,sku.cogsRecovered,sku.reimbursements,sku.returnLoss,sku.reliability]))}>Export SKUs</button></div><div className="return-controls"><input aria-label="Search SKU" placeholder="Search SKU" value={search} onChange={(event) => setSearch(event.target.value)} /><ChoiceGroup label="Return type" value={type} onChange={setType} options={[{ value: 'ALL', label: 'All returns' }, { value: 'RTO', label: 'RTO' }, { value: 'CUSTOMER_RETURN', label: 'Customer' }, { value: 'UNKNOWN', label: 'Unknown' }]} /><label>Min rate <input type="number" min="0" value={minimumRate} onChange={(event) => setMinimumRate(Number(event.target.value))} /></label><label>Min units <input type="number" min="0" value={minimumUnits} onChange={(event) => setMinimumUnits(Number(event.target.value))} /></label><select aria-label="Sort SKUs" value={sort} onChange={(event) => setSort(event.target.value as typeof sort)}><option value="RETURN_RATE">Highest rate</option><option value="RETURNED_UNITS">Most returned</option><option value="REFUND_VALUE">Highest refund value</option><option value="RETURN_LOSS">Highest loss</option></select></div><div className="table-scroll responsive-records"><table><thead><tr><th>Product & SKU</th><th>Reliability</th><th>Sold / returned</th><th>Return rate</th><th>RTO</th><th>Customer</th><th>Refund value</th><th>COGS recovered</th><th>Net shipping</th><th>Return loss</th></tr></thead><tbody>{!filteredSkus.length ? <tr><td colSpan={10}>No SKU returns match these filters.</td></tr> : filteredSkus.map((sku) => <tr className={expandedReturn === `sku:${sku.sku}` ? 'is-expanded' : undefined} key={sku.sku}><td data-primary="true"><button className="sku-drill-link" onClick={() => onSelectSku(sku.sku)} style={{ display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', background: 'none', border: 0, padding: 0 }}><ProductThumbnail url={skuImageMap.get(sku.sku) ?? null} /><span><strong title={skuTitleMap.get(sku.sku) ?? sku.sku}>{skuTitleMap.get(sku.sku) ?? sku.sku}</strong>{skuTitleMap.get(sku.sku) ? <small style={{ display: 'block', fontSize: 11, color: 'var(--muted)' }}>{sku.sku}</small> : null}</span></button>{returnDetailsButton(`sku:${sku.sku}`)}</td><td data-label="Reliability"><span className={`reliability ${sku.reliability.toLowerCase()}`}>{sku.reliability}</span></td><td data-label="Sold / returned">{sku.soldQuantity} / {sku.returnedQuantity}</td><td data-label="Return rate" data-primary="true"><span className={`rate-badge ${sku.returnRate >= 20 ? 'high' : sku.returnRate >= 10 ? 'medium' : 'low'}`}>{sku.returnRate.toFixed(2)}%</span></td><td data-label="RTO">{sku.rtoQuantity}<small className="cell-sub">{sku.rtoShare.toFixed(1)}% of returns</small></td><td data-label="Customer">{sku.customerReturnQuantity}<small className="cell-sub">{sku.customerReturnShare.toFixed(1)}% of returns</small></td><td data-label="Refund value">{formatMoney(sku.refundValue)}</td><td data-label="COGS recovered">{formatMoney(sku.cogsRecovered)}</td><td data-label="Net shipping">{formatMoney(sku.netShipping)}</td><td className="bad-text" data-label="Return loss" data-primary="true">{formatMoney(sku.returnLoss)}</td></tr>)}</tbody></table></div></section>
+        <section className="panel table-panel sku-return-table"><div className="panel-head"><div><small>SKU return performance</small><h3>Returns categorized by product</h3><p>Click a SKU for its metrics, graphs, and order-level profit view.</p></div><button className="text-btn" onClick={() => downloadCsv(`${fileName}-return-skus.csv`, ['SKU','Sold','Returned','Return rate %','RTO units','Customer units','Refund value','COGS recovered','Reimbursements','Return loss','RTO loss','Customer return loss','Unclassified return loss','Reliability'], filteredSkus.map((sku) => [sku.sku,sku.soldQuantity,sku.returnedQuantity,sku.returnRate,sku.rtoQuantity,sku.customerReturnQuantity,sku.refundValue,sku.cogsRecovered,sku.reimbursements,sku.returnLoss,sku.lossByType.RTO,sku.lossByType.CUSTOMER_RETURN,sku.lossByType.UNKNOWN,sku.reliability]))}>Export SKUs</button></div><div className="return-controls"><input aria-label="Search SKU" placeholder="Search SKU" value={search} onChange={(event) => setSearch(event.target.value)} /><ChoiceGroup label="Return type" value={type} onChange={setType} options={[{ value: 'ALL', label: 'All returns' }, { value: 'RTO', label: 'RTO' }, { value: 'CUSTOMER_RETURN', label: 'Customer' }, { value: 'UNKNOWN', label: 'Unknown' }]} /><label>Min rate <input type="number" min="0" value={minimumRate} onChange={(event) => setMinimumRate(Number(event.target.value))} /></label><label>Min units <input type="number" min="0" value={minimumUnits} onChange={(event) => setMinimumUnits(Number(event.target.value))} /></label><select aria-label="Sort SKUs" value={sort} onChange={(event) => setSort(event.target.value as typeof sort)}><option value="RETURN_RATE">Highest rate</option><option value="RETURNED_UNITS">Most returned</option><option value="REFUND_VALUE">Highest refund value</option><option value="RETURN_LOSS">Highest loss</option></select></div><div className="table-scroll responsive-records"><table><thead><tr><th>Product & SKU</th><th>Reliability</th><th>Sold / returned</th><th>Return rate</th><th>RTO</th><th>Customer</th><th>Refund value</th><th>COGS recovered</th><th>Net shipping</th><th>Return loss</th></tr></thead><tbody>{!filteredSkus.length ? <tr><td colSpan={10}>No SKU returns match these filters.</td></tr> : filteredSkus.map((sku) => <tr className={expandedReturn === `sku:${sku.sku}` ? 'is-expanded' : undefined} key={sku.sku}><td data-primary="true"><button className="sku-drill-link" onClick={() => onSelectSku(sku.sku)} style={{ display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', background: 'none', border: 0, padding: 0 }}><ProductThumbnail url={skuImageMap.get(sku.sku) ?? null} /><span><strong title={skuTitleMap.get(sku.sku) ?? sku.sku}>{skuTitleMap.get(sku.sku) ?? sku.sku}</strong>{skuTitleMap.get(sku.sku) ? <small style={{ display: 'block', fontSize: 11, color: 'var(--muted)' }}>{sku.sku}</small> : null}</span></button>{returnDetailsButton(`sku:${sku.sku}`)}</td><td data-label="Reliability"><span className={`reliability ${sku.reliability.toLowerCase()}`}>{sku.reliability}</span></td><td data-label="Sold / returned">{sku.soldQuantity} / {sku.returnedQuantity}</td><td data-label="Return rate" data-primary="true"><span className={`rate-badge ${sku.returnRate >= 20 ? 'high' : sku.returnRate >= 10 ? 'medium' : 'low'}`}>{sku.returnRate.toFixed(2)}%</span></td><td data-label="RTO">{sku.rtoQuantity}<small className="cell-sub">{sku.rtoShare.toFixed(1)}% of returns</small></td><td data-label="Customer">{sku.customerReturnQuantity}<small className="cell-sub">{sku.customerReturnShare.toFixed(1)}% of returns</small></td><td data-label="Refund value">{formatMoney(sku.refundValue)}</td><td data-label="COGS recovered">{formatMoney(sku.cogsRecovered)}</td><td data-label="Net shipping">{formatMoney(sku.netShipping)}</td><td className="bad-text" data-label="Return loss" data-primary="true">{formatMoney(sku.returnLoss)}
+          <small className="cell-sub">RTO {formatMoney(sku.lossByType.RTO)} · Customer {formatMoney(sku.lossByType.CUSTOMER_RETURN)}</small>
+          {sku.lossByType.UNKNOWN ? <small className="cell-sub">Unknown {formatMoney(sku.lossByType.UNKNOWN)}</small> : null}
+        </td></tr>)}</tbody></table></div></section>
         <section className="panel table-panel return-table"><div className="panel-head"><div><small>Return orders</small><h3>Classification and financial impact</h3></div><button className="text-btn" onClick={() => downloadCsv(`${fileName}-return-orders.csv`, ['Order ID','Date','SKU','City','State','Type','Quantity','Refund value','Net shipping','Marketplace charges','COGS recovered','Reimbursements','Loss after reimbursement','Evidence'], summary.orders.map((order) => [order.orderId,order.date,order.sku,order.city,order.state,order.type,order.quantity,order.refundValue,order.netShipping,order.marketplaceCharges,order.cogsRecovered,order.reimbursements,order.returnLossAfterReimbursement,order.evidence]))}>Export orders</button></div><div className="table-scroll responsive-records"><table><thead><tr><th>Order ID</th><th>Date</th><th>Product & SKU</th><th>City</th><th>State</th><th>Classification</th><th>Qty</th><th>Refund value</th><th>Shipping</th><th>Fees</th><th>COGS recovered</th><th>Reimbursement</th><th>Net loss</th><th>Evidence</th><th>Action</th></tr></thead><tbody>{!summary.orders.length ? <tr><td colSpan={15}>No returned orders in this selection.</td></tr> : summary.orders.map((order, index) => {
           const matchingRow = recoveryItems.find(item => item.orderId === order.orderId)
           const key = `order:${order.orderId}-${order.sku}-${index}`

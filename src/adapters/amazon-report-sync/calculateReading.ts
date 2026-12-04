@@ -24,3 +24,6 @@ export { createInventoryReader } from '../amazon-inventory/reader'
 export { runReviewCycle } from '../amazon-reviews/service'
 export { reviewOrders } from '../amazon-reviews/orders'
 export { createReviewTransport } from '../amazon-reviews/transport'
+
+export { syncTraffic } from '../amazon-traffic/sync'
+export { createTrafficReader } from '../amazon-traffic/reader'

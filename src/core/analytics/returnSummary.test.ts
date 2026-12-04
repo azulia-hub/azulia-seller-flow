@@ -16,8 +16,8 @@ const events: CanonicalFinancialEvent[] = [
 describe('return summary', () => {
   it('separates adapter-classified RTO and customer returns with related charges', () => {
     const summary = summarizeReturns(events, [{ sku: 'A', unitCost: 40, updatedAt: '' }])
-    expect(summary).toMatchObject({ totalQuantity: 2, rtoQuantity: 1, customerReturnQuantity: 1, rtoValue: 100, customerReturnValue: 200, rtoShare: 50, customerReturnShare: 50, returnRate: 100, rtoRate: 50, returnedOrderRate: 100, netShipping: 20, marketplaceCharges: -10, cogsRecovered: 80, reimbursements: 50, returnLossBeforeReimbursement: 210, returnLossAfterReimbursement: 160, rtoLoss: 40, customerReturnLoss: 120 })
-    expect(summary.skuSummaries[0]).toMatchObject({ sku: 'A', soldQuantity: 2, returnedQuantity: 2, returnRate: 100, rtoQuantity: 1, customerReturnQuantity: 1, refundValue: 300, cogsRecovered: 80, reimbursements: 50, returnLoss: 160 })
+    expect(summary).toMatchObject({ totalQuantity: 2, rtoQuantity: 1, customerReturnQuantity: 1, rtoValue: 100, customerReturnValue: 200, rtoShare: 50, customerReturnShare: 50, returnRate: 100, rtoRate: 50, returnedOrderRate: 100, netShipping: 20, marketplaceCharges: -10, cogsRecovered: 0, reimbursements: 50, returnLossBeforeReimbursement: 290, returnLossAfterReimbursement: 240, rtoLoss: 80, customerReturnLoss: 160 })
+    expect(summary.skuSummaries[0]).toMatchObject({ sku: 'A', soldQuantity: 2, returnedQuantity: 2, returnRate: 100, rtoQuantity: 1, customerReturnQuantity: 1, refundValue: 300, cogsRecovered: 0, reimbursements: 50, returnLoss: 240, lossByType: { RTO: 80, CUSTOMER_RETURN: 160, UNKNOWN: 0 } })
     expect(summary.orders.find((order) => order.orderId === '1')).toMatchObject({ city: 'Pune', state: 'Maharashtra' })
   })
 
@@ -76,6 +76,11 @@ describe('return summary', () => {
     // Order 1: cogsRecovered = 40. Order 2: cogsRecovered = 0. Total cogsRecovered = 40 (vs 80 in legacy)
     expect(summary.cogsRecovered).toBe(40)
     expect(summary.totalRepairExpense).toBe(0)
+    expect(summary.skuSummaries[0].lossByType).toEqual({ RTO: 40, CUSTOMER_RETURN: 160, UNKNOWN: 0 })
+    const mixed = summarizeReturns(events.map(event => event.orderId === '2' ? { ...event, orderId: '1', sku: 'B' } : event), costs, sku => sku, undefined, inspections)
+    expect(mixed.skuSummaries.find(sku => sku.sku === 'A')?.lossByType.RTO).toBe(40)
+    expect(mixed.skuSummaries.find(sku => sku.sku === 'B')).toMatchObject({ cogsRecovered: 0, lossByType: { CUSTOMER_RETURN: 160 } })
+    expect(mixed.returnLossAfterReimbursement).toBe(200)
     expect(summary.orders.find(o => o.orderId === '1')?.cogsRecovered).toBe(40)
     expect(summary.orders.find(o => o.orderId === '2')?.cogsRecovered).toBe(0)
   })

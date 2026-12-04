@@ -1,3 +1,6 @@
+import type { ProductNotice } from '../adapters/device/productAlerts'
+import { isImmediateStockAlert } from '../adapters/amazon-inventory/alerts'
+import { syncTraffic } from '../adapters/amazon-traffic/sync'
 import { initializeHosted, syncHosted, hostedView, requestOrderDetails } from '../adapters/amazon-hosted/client'
 import { snapshot } from '../adapters/amazon-hosted/cache'
 import { nativeRequest } from '../adapters/device/bridge'
@@ -12,7 +15,7 @@ import { syncAndroidAds } from '../adapters/amazon-ads/native'
 import { currentPreferences, applyPreferences } from '../adapters/preferences/runtime'
 import type { DeviceSettings } from '../core/settings/deviceSettings'
 import { resolveTimePeriod } from '../core/analytics/timePeriods'
-import { notifyAdvertisingProductAlerts, notifyFinancialProductAlerts, notifySavedTrafficAlerts } from './productAlerts'
+import { notifyWeeklyProductDigest } from './productAlerts'
 interface Intent { requestedThrough?:number; from?:string;to?:string;force?:boolean;orderIds?:string[];budgetMs?:number }
 let busy=false,activeRange={from:'',to:''}
 async function run(intent:Intent={}) {
@@ -47,13 +50,21 @@ async function run(intent:Intent={}) {
     let reviewsPending=false
     try { reviewsPending=(await runReviewCycle({get:readDeviceEntry,put:writeDeviceEntry},{account,orders:reviewOrders(source.orders??[],source.records),freshOrdersAt:hostedView().state?.recentOrdersCheckedAt??null},nativeReviewTransport,async value=>(await nativeRequest<{delivered:boolean}>('reviews.notify',{...value})).delivered)).pending } catch { /* Reviews are optional and sending is opt-in. */ }
     if(!reviewsPending) {
-      try { await nativeRequest('engine.phase',{phase:'inventory',message:'Updating stock; financial results are saved…'});const alerts=await syncInventory(account,source,{get:readDeviceEntry,put:writeDeviceEntry},(job,signal)=>androidAmazon({action:'inventory',...job},signal),Boolean(intent.force));if(alerts.length)await nativeRequest('inventory.notify',{account,alerts}) } catch { /* Financial completion is independent from optional stock access. */ }
+      await syncTraffic(account, {get:readDeviceEntry,put:writeDeviceEntry}, (job, signal) => androidAmazon({action:'traffic',...job}, signal), AbortSignal.timeout(55000)).catch(() => {})
+      let inventoryNotices: ProductNotice[] = []
+      try {
+        await nativeRequest('engine.phase',{phase:'inventory',message:'Updating stock; financial results are saved…'})
+        const alerts = await syncInventory(account, source, { get: readDeviceEntry, put: writeDeviceEntry },
+          (job, signal) => androidAmazon({ action: 'inventory', ...job }, signal), Boolean(intent.force))
+        const immediate = alerts.filter(isImmediateStockAlert)
+        inventoryNotices = alerts.filter(alert => !isImmediateStockAlert(alert)).map(alert => ({
+          key: `inventory:${alert.itemId}`, title: alert.title,
+          issue: alert.status === 'FBM_LOW_STOCK' ? 'Low FBM stock' : 'Review replenishment',
+        }))
+        if (immediate.length) await nativeRequest('inventory.notify', { account, alerts: immediate })
+      } catch { /* Financial completion is independent from optional stock access. */ }
       await syncAndroidAds().catch(() => {})
-      await Promise.allSettled([
-        notifyAdvertisingProductAlerts(account, today),
-        notifyFinancialProductAlerts(source, settings, today),
-        notifySavedTrafficAlerts(account),
-      ])
+      if (currentPreferences().notifyWeeklyProductDigest) await notifyWeeklyProductDigest(source, settings, today, inventoryNotices).catch(() => {})
     }
     const error=hostedView().error
     await nativeRequest('engine.completed',{reviewsPending,ordersThrough:hostedView().state?.recentOrdersThrough??'',ordersCheckedAt:hostedView().state?.recentOrdersCheckedAt??'',ordersFresh:Date.parse(hostedView().state?.recentOrdersThrough??'')>=requiredThrough-1000,revision:source.revision,error:error||'',message:error?'Saved available data; Amazon will be checked again automatically.':hostedView().state?.jobs.some(job=>job.scope===`${range.from}/${range.to}`)?'Results saved. Remaining history continues automatically.':'Latest downloaded data and calculations are saved.'})

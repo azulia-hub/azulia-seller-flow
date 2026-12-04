@@ -4,10 +4,20 @@
 
 - [x] Raise Dashboard product alerts for large drops in daily Sponsored Products impressions. Include timestamped FBA and seller-fulfilled listing evidence when available and link to the Ads investigation range.
 - [x] Flag higher CPC and spend, weaker mature Sponsored Products conversion and ACOS, and deterioration in SKU profit per delivered unit, fees, RTO and customer returns.
-- [ ] Add traffic, listing conversion and Featured Offer alert rules once the Sales and Traffic report is available. Add opt-in background notifications with duplicate suppression.
+- [x] Compare traffic, listing conversion and Featured Offer across consecutive completed weeks. Deduplicate opt-in Android background notices.
 
-- [ ] Verify account permissions and ingest daily Sales and Traffic evidence by ASIN, including sessions, unit session percentage and Featured Offer percentage.
+- [x] Show saved weekly child-ASIN sessions, page views and conversion on product profiles. Group Dashboard product alerts by inventory, advertising, financial and traffic. Suppress zero-listed FBM restock alerts when the same ASIN has sellable FBA stock.
+- [x] Fetch weekly child-ASIN Sales and Traffic reports via the linked SP-API account and surface permission errors.
+- [ ] Verify Brand Analytics permissions and report delivery with a live seller account.
 - [ ] Join tracked listing availability, offer evidence and Sponsored Products delivery by ASIN with source-specific timestamps and coverage.
+
+## Seller dashboard and calculation refinements
+
+- [x] Show unavailable profit per delivered unit when net delivered units are zero.
+- [x] Split net SKU return loss by return type and credit only inspected stock recovery.
+- [x] Explain matched weekly unit changes from sessions and session-weighted conversion.
+- [x] Combine ASIN signals in one alert row, deliver low-priority Android notices in a weekly digest, and retain immediate stockouts.
+- [x] Keep the period scoreboard and move repeated product and ad figures into their workspaces. Place connection controls in Settings and the audit export in Reports.
 
 ## Desktop and Android layout improvements
 

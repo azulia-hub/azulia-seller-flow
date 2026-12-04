@@ -8,7 +8,7 @@ import java.util.concurrent.Executors;
 
 /** One-way capabilities: no arbitrary URLs, filesystem paths, SQL, or secret-reading method. */
 final class DeviceBridge {
-    static final int VERSION=14;
+    static final int VERSION=15;
     private final Activity activity;
     private final android.content.Context context;
     private final HeadlessSync.Listener engine;
@@ -33,7 +33,7 @@ final class DeviceBridge {
             if (request.getInt("version")!=VERSION) { respond(reply,new JSONObject().put("id",id).put("status",409).put("error","Update the Android app before using this website.")); return; }
             JSONObject payload=request.optJSONObject("payload"); if (payload==null) payload=new JSONObject(); final JSONObject input=payload;
             if (action.equals("session.cancel")) session.cancel();
-            ExecutorService executor=action.equals("image.get")?media:action.equals("amazon.request") || action.equals("reviews.submit") || action.equals("session.connect") || action.equals("ads.cycle") || action.equals("ads.entities")?network:storage;
+            ExecutorService executor=action.equals("image.get")?media:action.equals("amazon.request") || action.equals("traffic.request") || action.equals("reviews.submit") || action.equals("session.connect") || action.equals("ads.cycle") || action.equals("ads.entities")?network:storage;
             executor.execute(() -> {
                 JSONObject result=new JSONObject();
                 try { result.put("id",id).put("result",execute(action,input)); }
@@ -115,6 +115,10 @@ final class DeviceBridge {
                     database.retain(key,claim);
                 }
                 return session.solicit(id);
+            }
+            case "traffic.request": {
+                if(engine!=null&&!LiveSync.networkAllowed(context))throw new AmazonSession.ApiError(0,"Waiting for an allowed internet connection.",60);
+                return session.traffic(input);
             }
             case "amazon.request": {
                 String url=input.getString("url");

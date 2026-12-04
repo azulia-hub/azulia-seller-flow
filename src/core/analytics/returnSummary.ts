@@ -2,7 +2,7 @@ import type { CanonicalFinancialEvent, ReturnType } from '../data/types'
 import type { ProductCost } from '../costs/types'
 import { createProductCostResolver, type ProductCostResolver } from '../costs/calculateCosts'
 import { canonicalDateKey } from './dashboardSummary'
-import { findReturnInspection, calculateRecoveryCost, type ReturnInspectionRecord } from '../return-recovery'
+import { calculateRecoveryCost, validateDispositions, type ReturnInspectionRecord } from '../return-recovery'
 
 export interface ReturnOrderSummary {
   readonly orderId: string
@@ -21,6 +21,22 @@ export interface ReturnOrderSummary {
   readonly repairExpense?: number
   readonly returnLossBeforeReimbursement: number
   readonly returnLossAfterReimbursement: number
+  readonly missingCost: boolean
+  readonly items: readonly ReturnLossItem[]
+}
+
+interface ReturnLossItem {
+  readonly sku: string | null
+  readonly type: ReturnType
+  readonly quantity: number
+  readonly refundValue: number
+  readonly loss: number
+  readonly lossBeforeReimbursement: number
+  readonly recovery: number
+  readonly repair: number
+  readonly reimbursement: number
+  readonly shipping: number
+  readonly fees: number
   readonly missingCost: boolean
 }
 
@@ -41,6 +57,7 @@ export interface SkuReturnSummary {
   readonly reimbursements: number
   readonly cogsRecovered: number
   readonly returnLoss: number
+  readonly lossByType: Readonly<Record<ReturnType, number>>
   readonly netShipping: number
   readonly marketplaceCharges: number
   readonly reliability: 'LOW' | 'MEDIUM' | 'HIGH'
@@ -118,8 +135,10 @@ export function summarizeReturns(
   costs: readonly ProductCost[] = [],
   normalizeSku: (sku: string) => string = (sku) => sku,
   resolveCost: ProductCostResolver = createProductCostResolver(costs, normalizeSku),
-  inspections?: ReadonlyMap<string, ReturnInspectionRecord> | Record<string, ReturnInspectionRecord>
+  inspections: ReadonlyMap<string, ReturnInspectionRecord> | Record<string, ReturnInspectionRecord> = {}
 ) {
+  const inspectionByItem = new Map((inspections instanceof Map ? [...inspections.values()] : Object.values(inspections))
+    .map(record => [JSON.stringify([record.identity.orderId, record.identity.sku]), record] as const))
   const refundEvents = events.filter((event) => event.event === 'REFUND' && event.amountType === 'PRODUCT_REVENUE' && event.amount < 0)
   const byOrder = new Map<string, CanonicalFinancialEvent[]>()
   events.forEach((event) => { if (event.orderId) { const group = byOrder.get(event.orderId); if (group) group.push(event); else byOrder.set(event.orderId, [event]) } })
@@ -131,37 +150,43 @@ export function summarizeReturns(
   const orders: ReturnOrderSummary[] = [...refundGroups].map(([orderId, refunds]) => {
     const refund = refunds[0]
     const related = refund.orderId ? byOrder.get(refund.orderId) ?? refunds : refunds
-    const refundRows = new Set(refunds.map((event) => event.sourceRow))
-    const returnSideEvents = related.filter((event) => event.amountClass === 'OPERATING' && (refundRows.has(event.sourceRow) || (event.amountType === 'SHIPPING_FEE' && event.amount > 0) || event.event === 'REIMBURSEMENT'))
-    const reimbursements = round(returnSideEvents.filter((event) => event.event === 'REIMBURSEMENT').reduce((sum, event) => sum + event.amount, 0))
-    const beforeReimbursement = round(returnSideEvents.filter((event) => event.event !== 'REIMBURSEMENT').reduce((sum, event) => sum + event.amount, 0))
-    let missingCost = false
-    let totalRepairExpense = 0
-    const cogsRecovered = round(refunds.reduce((sum, event) => {
-      if (!event.sku) { missingCost = true; return sum }
-      const saleDate = canonicalDateKey(related.find(item => item.event === 'SALE' && item.amountType === 'PRODUCT_REVENUE' && item.sku === event.sku)?.date ?? null)
-      const cost = resolveCost(event.sku, saleDate ?? canonicalDateKey(event.date))
-      if (!cost) { missingCost = true; return sum }
-      const returnedQty = event.quantity ?? 0
-
-      if (inspections) {
-        const inspection = findReturnInspection(inspections, refund.orderId ?? orderId, event.sku)
-        if (inspection) {
-          const recovery = calculateRecoveryCost({
-            identity: inspection.identity,
-            returnedQuantity: returnedQty,
-            unitCost: cost.unitCost,
-            inspection,
-          })
-          totalRepairExpense += recovery.totalRepairExpense
-          return sum + recovery.confirmedRecoveredCost
-        }
-        // Uninspected/provisional return retains consumed cost; 0 confirmed recovered COGS
-        return sum
+    const refundRows = new Set(refunds.map(event => JSON.stringify([event.sourceDatasetId, event.sourceRow])))
+    const returnSideEvents = related.filter((event) => event.amountClass === 'OPERATING' && event.event !== 'SALE' && (event.event === 'REFUND' || refundRows.has(JSON.stringify([event.sourceDatasetId, event.sourceRow])) || (event.amountType === 'SHIPPING_FEE' && event.amount > 0) || event.event === 'REIMBURSEMENT'))
+    const adjustments = returnSideEvents.filter(event => !refunds.includes(event))
+    const items: ReturnLossItem[] = []
+    const totalRefund = -refunds.reduce((sum, event) => sum + event.amount, 0)
+    for (const sku of new Set(refunds.map(event => event.sku))) {
+      const skuRefunds = refunds.filter(event => event.sku === sku)
+      const skuRefund = -skuRefunds.reduce((sum, event) => sum + event.amount, 0)
+      const skuQty = skuRefunds.reduce((sum, event) => sum + (event.quantity ?? 0), 0)
+      const saleDate = canonicalDateKey(related.find(event => event.event === 'SALE' && event.amountType === 'PRODUCT_REVENUE' && event.sku === sku)?.date ?? null)
+      const cost = sku ? resolveCost(sku, saleDate ?? canonicalDateKey(skuRefunds[0].date)) : null
+      const inspection = sku && refund.orderId ? inspectionByItem.get(JSON.stringify([refund.orderId, sku])) : undefined
+      const recovery = inspection && skuQty > 0 && validateDispositions(skuQty, inspection.dispositions).valid ? calculateRecoveryCost({
+        identity: inspection.identity, returnedQuantity: skuQty, unitCost: cost?.unitCost ?? null, inspection,
+      }) : null
+      for (const type of new Set(skuRefunds.map(event => event.returnType ?? 'UNKNOWN'))) {
+        const matching = skuRefunds.filter(event => (event.returnType ?? 'UNKNOWN') === type)
+        const refundValue = -matching.reduce((sum, event) => sum + event.amount, 0)
+        const quantity = matching.reduce((sum, event) => sum + (event.quantity ?? 0), 0)
+        const ratio = refundValue / skuRefund
+        const allocate = (event: CanonicalFinancialEvent) => event.sku === sku && sku !== null
+          ? event.amount * ratio : event.sku === null ? event.amount * refundValue / totalRefund : 0
+        const sum = (filter: (event: CanonicalFinancialEvent) => boolean) =>
+          adjustments.filter(filter).reduce((value, event) => value + allocate(event), 0)
+        const recoveryShare = skuQty ? quantity / skuQty : 0
+        const recovered = (recovery?.confirmedRecoveredCost ?? 0) * recoveryShare
+        const repair = (recovery?.totalRepairExpense ?? 0) * recoveryShare
+        const reimbursement = sum(event => event.event === 'REIMBURSEMENT')
+        const before = refundValue - sum(event => event.event !== 'REIMBURSEMENT') - recovered + repair
+        items.push({sku, type, quantity, refundValue, loss: round(Math.max(0, before - reimbursement)),
+          lossBeforeReimbursement: round(Math.max(0, before)), recovery: recovered, repair, reimbursement,
+          shipping: sum(event => event.amountType === 'SHIPPING_FEE'),
+          fees: sum(event => chargeTypes.has(event.amountType)), missingCost: !cost })
       }
-
-      return sum + cost.unitCost * returnedQty
-    }, 0))
+    }
+    const cogsRecovered = round(items.reduce((sum, item) => sum + item.recovery, 0))
+    const totalRepairExpense = round(items.reduce((sum, item) => sum + item.repair, 0))
     const locationEvents = [...refunds, ...related]
     return {
       orderId,
@@ -169,22 +194,26 @@ export function summarizeReturns(
       sku: [...new Set(refunds.flatMap((event) => event.sku ? [event.sku] : []))].join(', ') || null,
       state: locationEvents.find((event) => event.state)?.state ?? null,
       city: locationEvents.find((event) => event.city)?.city ?? null,
-      type: refund.returnType ?? 'UNKNOWN',
+      type: items.every(item => item.type === items[0]?.type) ? items[0].type : 'UNKNOWN',
       quantity: refunds.reduce((sum, event) => sum + (event.quantity ?? 0), 0),
       refundValue: round(-refunds.reduce((sum, event) => sum + event.amount, 0)),
-      netShipping: round(returnSideEvents.filter((event) => event.amountType === 'SHIPPING_FEE').reduce((sum, event) => sum + event.amount, 0)),
-      marketplaceCharges: round(returnSideEvents.filter((event) => chargeTypes.has(event.amountType)).reduce((sum, event) => sum + event.amount, 0)),
+      netShipping: round(items.reduce((sum, item) => sum + item.shipping, 0)),
+      marketplaceCharges: round(items.reduce((sum, item) => sum + item.fees, 0)),
       evidence: refund.returnEvidence ?? 'Source adapter did not provide return classification evidence',
-      reimbursements,
+      reimbursements: round(items.reduce((sum, item) => sum + item.reimbursement, 0)),
       cogsRecovered,
-      repairExpense: inspections ? round(totalRepairExpense) : undefined,
-      returnLossBeforeReimbursement: round(Math.max(0, -(beforeReimbursement + cogsRecovered - totalRepairExpense))),
-      returnLossAfterReimbursement: round(Math.max(0, -(beforeReimbursement + reimbursements + cogsRecovered - totalRepairExpense))),
-      missingCost,
+      repairExpense: totalRepairExpense,
+      returnLossBeforeReimbursement: round(items.reduce((sum, item) => sum + item.lossBeforeReimbursement, 0)),
+      returnLossAfterReimbursement: round(items.reduce((sum, item) => sum + item.loss, 0)),
+      missingCost: items.some(item => item.missingCost),
+      items,
     }
   }).sort((a, b) => (canonicalDateKey(b.date) ?? '').localeCompare(canonicalDateKey(a.date) ?? ''))
-  const quantity = (type: ReturnType) => orders.filter((order) => order.type === type).reduce((sum, order) => sum + order.quantity, 0)
-  const value = (type: ReturnType) => round(orders.filter((order) => order.type === type).reduce((sum, order) => sum + order.refundValue, 0))
+  const returnItems = orders.flatMap(order => order.items)
+  const quantity = (type: ReturnType) => returnItems.filter(item => item.type === type).reduce((sum, item) => sum + item.quantity, 0)
+  const value = (type: ReturnType) => round(returnItems.filter(item => item.type === type).reduce((sum, item) => sum + item.refundValue, 0))
+  const loss = (items: readonly ReturnLossItem[], type: ReturnType) =>
+    round(items.filter(item => item.type === type).reduce((sum, item) => sum + item.loss, 0))
   const totalQuantity = orders.reduce((sum, order) => sum + order.quantity, 0)
   const soldQuantity = events.filter((event) => event.event === 'SALE' && event.amountType === 'PRODUCT_REVENUE' && event.amount > 0).reduce((sum, event) => sum + (event.quantity ?? 0), 0)
   const returnedOrderIds = new Set(orders.map((order) => order.orderId))
@@ -197,37 +226,10 @@ export function summarizeReturns(
     const returnedQty = returned.reduce((sum, event) => sum + (event.quantity ?? 0), 0)
     const typeQty = (type: ReturnType) => returned.filter((event) => (event.returnType ?? 'UNKNOWN') === type).reduce((sum, event) => sum + (event.quantity ?? 0), 0)
     const rto = typeQty('RTO'), customer = typeQty('CUSTOMER_RETURN'), unknown = typeQty('UNKNOWN')
-    const skuOrders = orders.filter((order) => order.sku?.split(', ').includes(sku))
-    const allocated = (field: 'reimbursements' | 'returnLossAfterReimbursement' | 'netShipping' | 'marketplaceCharges') => round(skuOrders.reduce((sum, order) => {
-      const orderRefunds = refundGroups.get(order.orderId) ?? []
-      const total = orderRefunds.reduce((value, event) => value + Math.abs(event.amount), 0)
-      const skuValue = orderRefunds.filter((event) => event.sku === sku).reduce((value, event) => value + Math.abs(event.amount), 0)
-      return sum + order[field] * (total ? skuValue / total : 0)
-    }, 0))
-    let skuMissingCost = false
-    const skuCogsRecovered = round(returned.reduce((sum, event) => {
-      const related = event.orderId ? byOrder.get(event.orderId) ?? [] : []
-      const saleDate = canonicalDateKey(related.find((item) => item.event === 'SALE' && item.amountType === 'PRODUCT_REVENUE' && item.sku === sku)?.date ?? null)
-      const cost = resolveCost(sku, saleDate ?? canonicalDateKey(event.date))
-      if (!cost) { skuMissingCost = true; return sum }
-      const returnedQty = event.quantity ?? 0
-
-      if (inspections && event.orderId) {
-        const inspection = findReturnInspection(inspections, event.orderId, sku)
-        if (inspection) {
-          const recovery = calculateRecoveryCost({
-            identity: inspection.identity,
-            returnedQuantity: returnedQty,
-            unitCost: cost.unitCost,
-            inspection,
-          })
-          return sum + recovery.confirmedRecoveredCost
-        }
-        return sum
-      }
-
-      return sum + cost.unitCost * returnedQty
-    }, 0))
+    const items = returnItems.filter(item => item.sku === sku)
+    const total = (field: 'reimbursement' | 'recovery' | 'loss' | 'shipping' | 'fees') =>
+      round(items.reduce((sum, item) => sum + item[field], 0))
+    const skuMissingCost = items.some(item => item.missingCost)
     const reliability: SkuReturnSummary['reliability'] = sold < 10 || skuMissingCost ? 'LOW' : sold < 30 ? 'MEDIUM' : 'HIGH'
     return {
       sku, soldQuantity: sold, returnedQuantity: returnedQty,
@@ -236,14 +238,15 @@ export function summarizeReturns(
       customerReturnQuantity: customer, customerReturnRate: sold ? round(customer / sold * 100) : 0, customerReturnShare: returnedQty ? round(customer / returnedQty * 100) : 0,
       unknownQuantity: unknown, unknownShare: returnedQty ? round(unknown / returnedQty * 100) : 0,
       refundValue: round(-returned.reduce((sum, event) => sum + event.amount, 0)),
-      reimbursements: allocated('reimbursements'),
-      cogsRecovered: skuCogsRecovered,
-      returnLoss: allocated('returnLossAfterReimbursement'),
-      netShipping: allocated('netShipping'),
-      marketplaceCharges: allocated('marketplaceCharges'),
+      reimbursements: total('reimbursement'),
+      cogsRecovered: total('recovery'),
+      returnLoss: total('loss'),
+      lossByType: { RTO: loss(items, 'RTO'), CUSTOMER_RETURN: loss(items, 'CUSTOMER_RETURN'), UNKNOWN: loss(items, 'UNKNOWN') },
+      netShipping: total('shipping'),
+      marketplaceCharges: total('fees'),
       reliability,
     }
-  }).filter((item) => item.returnedQuantity > 0).sort((a, b) => b.returnRate - a.returnRate || b.returnedQuantity - a.returnedQuantity || a.sku.localeCompare(b.sku))
+  }).filter((item) => item.refundValue > 0).sort((a, b) => b.returnRate - a.returnRate || b.returnedQuantity - a.returnedQuantity || a.sku.localeCompare(b.sku))
   return {
     totalQuantity,
     totalRefundValue: round(orders.reduce((sum, order) => sum + order.refundValue, 0)),
@@ -262,9 +265,9 @@ export function summarizeReturns(
     totalRepairExpense: round(orders.reduce((sum, order) => sum + (order.repairExpense ?? 0), 0)),
     returnLossBeforeReimbursement: round(orders.reduce((sum, order) => sum + order.returnLossBeforeReimbursement, 0)),
     returnLossAfterReimbursement: round(orders.reduce((sum, order) => sum + order.returnLossAfterReimbursement, 0)),
-    rtoLoss: round(orders.filter((order) => order.type === 'RTO').reduce((sum, order) => sum + order.returnLossAfterReimbursement, 0)),
-    customerReturnLoss: round(orders.filter((order) => order.type === 'CUSTOMER_RETURN').reduce((sum, order) => sum + order.returnLossAfterReimbursement, 0)),
-    unknownReturnLoss: round(orders.filter((order) => order.type === 'UNKNOWN').reduce((sum, order) => sum + order.returnLossAfterReimbursement, 0)),
+    rtoLoss: loss(returnItems, 'RTO'),
+    customerReturnLoss: loss(returnItems, 'CUSTOMER_RETURN'),
+    unknownReturnLoss: loss(returnItems, 'UNKNOWN'),
     missingCostOrderCount: orders.filter((order) => order.missingCost).length,
     classificationCoverage: totalQuantity ? round((totalQuantity - quantity('UNKNOWN')) / totalQuantity * 100) : 100,
     dateCoverage: (() => { const dates = events.flatMap((event) => { const date = canonicalDateKey(event.date); return date ? [date] : [] }).sort(); return { from: dates[0] ?? null, to: dates.at(-1) ?? null } })(),

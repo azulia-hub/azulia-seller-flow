@@ -150,7 +150,7 @@ export function InlineOrderDetail({ order, formatMoney, onCollapse }: Props) {
       <div><span>Fulfilment</span><strong>{order.fulfillmentType ?? '—'}</strong></div>
       <div><span>Sold / returned</span><strong>{order.soldQuantity} / {order.returnQuantity}</strong></div>
       <div><span>Return type</span><strong>{returnTypeLabel(order.returnType)}</strong></div>
-      <div><span>Profit / delivered unit</span><strong>{order.profitPerDeliveredUnit === null ? 'Unavailable' : formatMoney(order.profitPerDeliveredUnit)}</strong></div>
+      <div><span>Profit / delivered unit</span><strong>{order.profitPerDeliveredUnit === null ? '—' : formatMoney(order.profitPerDeliveredUnit)}</strong></div>
       <div><span>Break-even TACOS</span><strong>{order.breakEvenTacos === null ? 'Unavailable' : `${order.breakEvenTacos.toFixed(2)}%`}</strong></div>
     </div>
     <section className="inline-order-items">

@@ -39,13 +39,14 @@ for (const width of [1280, 390]) test(`seller refinements: purchase-date filters
   await expect(page.locator('.compact-cohort-scope')).toContainText('orders in this purchase period')
   if (await nav.isVisible()) await nav.click()
   await page.getByRole('navigation', { name: 'Main navigation', exact: true }).getByRole('button', { name: 'Dashboard', exact: true }).click()
+  if (width > 1170) await expect.poll(() => page.locator('.primary-kpis .kpi-card').evaluateAll(elements =>
+    new Set(elements.map(element => (element as HTMLElement).offsetTop)).size)).toBe(1)
+  await expect(page.locator('.seller-products')).toHaveCount(0)
+  await page.getByRole('button', { name: /View product performance/ }).click()
   await expect(page.locator('.seller-products')).toContainText('Oak shelf')
   await expect(page.locator('.seller-products .product-thumbnail img').first()).toBeVisible()
   await page.screenshot({ path: `test-results/seller-filters-${width}.png`, animations: 'disabled' })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  const metricRows = await page.locator('.primary-kpis .kpi-card').evaluateAll(elements =>
-    elements.map(element => Math.round(element.getBoundingClientRect().top)))
-  if (width > 1170) expect(new Set(metricRows).size).toBe(1)
   if (width <= 700) {
     await nav.click()
     const handled = await page.evaluate(() => !window.dispatchEvent(new Event('azulia:android-back', { cancelable: true })))
@@ -95,6 +96,7 @@ for (const width of [390, 1280]) test(`cost queue, saved filters and profit simu
   await filters.getByRole('button', { name: 'Apply', exact: true }).click()
   await expect(filters.getByLabel('Time period')).toHaveValue('LAST_3_DAYS')
   if (width <= 700) await filters.getByRole('button', { name: 'Apply filters', exact: true }).click()
+  await page.getByRole('button', { name: /View product performance/ }).click()
   await page.locator('.seller-products').getByText('Oak shelf', { exact: true }).click()
   const product = page.getByRole('region', { name: 'Product profile' })
   await expect(product.getByRole('button', { name: 'Copy SKU' })).toBeVisible()

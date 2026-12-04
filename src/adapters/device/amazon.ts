@@ -1,3 +1,4 @@
+import { parseTrafficDocument } from '../amazon-traffic/reader'
 import { createPayoutReader } from '../amazon-api/payouts'
 import { createInventoryReader } from '../amazon-inventory/reader'
 import { nativeRequest } from './bridge'
@@ -31,6 +32,11 @@ export async function androidAmazon(body: Record<string, unknown>, signal: Abort
       const account = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
       await nativeRequest('session.connect', { account, clientId: body.clientId, clientSecret: body.clientSecret, refreshToken: body.refreshToken })
       return { accessToken: 'native-managed' }
+    }
+    case 'traffic': {
+      const result = await nativeRequest<Record<string, unknown>>('traffic.request', { step: body.step, end: body.end, reportId: body.id })
+      if (signal.aborted) throw new DOMException('Stopped', 'AbortError')
+      return body.step === 'document' ? { rows: parseTrafficDocument(result, text(body.end)) } : result
     }
     case 'payouts': return { ...await createPayoutReader({}, nativeFetch, 'native-managed')(signal) }
     case 'inventory': return createInventoryReader({},nativeFetch,'native-managed')({source:body.source==='listings'?'listings':'fba',sellerId:text(body.sellerId),nextToken:text(body.nextToken)||null},signal)

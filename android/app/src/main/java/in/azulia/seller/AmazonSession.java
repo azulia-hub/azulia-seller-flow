@@ -126,6 +126,67 @@ final class AmazonSession {
         }
         throw new ApiError(401,"Reconnect Amazon to continue.",60);
     }
+    private static final String TRAFFIC_REPORT = "GET_SALES_AND_TRAFFIC_REPORT";
+    private static final String REPORTS = "https://sellingpartnerapi-eu.amazon.com/reports/2021-06-30";
+    JSONObject traffic(JSONObject input) throws Exception {
+        String step=input.getString("step");
+        if (step.equals("start")) {
+            java.time.LocalDate end=java.time.LocalDate.parse(input.getString("end"));
+            java.time.LocalDate today=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+            if (end.isBefore(today.minusDays(60)) || !end.isBefore(today)) throw new IllegalArgumentException("Unsupported traffic report dates.");
+            JSONObject body=new JSONObject().put("reportType",TRAFFIC_REPORT)
+                .put("marketplaceIds",new org.json.JSONArray().put("A21TJRUUN4KGV"))
+                .put("reportOptions",new JSONObject().put("dateGranularity","DAY").put("asinGranularity","CHILD"))
+                .put("dataStartTime",end.minusDays(6)+"T00:00:00Z").put("dataEndTime",end+"T00:00:00Z");
+            return new JSONObject().put("reportId",trafficApi("/reports",body).getString("reportId"));
+        }
+        if (!step.equals("status") && !step.equals("document")) throw new IllegalArgumentException("Unsupported traffic operation.");
+        String reportId=input.getString("reportId");
+        if (!reportId.matches("[A-Za-z0-9._-]{1,180}")) throw new IllegalArgumentException("Invalid report identifier.");
+        JSONObject report=trafficApi("/reports/"+reportId,null);
+        if (!TRAFFIC_REPORT.equals(report.optString("reportType"))) throw new IllegalArgumentException("Unexpected Amazon report type.");
+        String status=report.optString("processingStatus");
+        if (step.equals("status")) return new JSONObject().put("processingStatus",status);
+
+        String documentId=report.optString("reportDocumentId");
+        if (!status.equals("DONE") || !documentId.matches("[A-Za-z0-9._-]{1,180}")) throw new IllegalArgumentException("Traffic report is unavailable.");
+        JSONObject document=trafficApi("/documents/"+documentId,null);
+        String value=document.getString("url"), compression=document.optString("compressionAlgorithm","");
+        URL url=new URL(value);
+        if (value.length()>16000 || !url.getProtocol().equals("https") || url.getPort()!=-1 || url.getUserInfo()!=null || url.getRef()!=null
+            || !url.getHost().matches("(?:[a-z0-9.-]+[.])?s3(?:[.-][a-z0-9-]+)?[.]amazonaws[.]com")) {
+            throw new IllegalArgumentException("Unsupported report download location.");
+        }
+        if (!compression.isEmpty() && !compression.equals("GZIP")) throw new IllegalArgumentException("Unsupported report format.");
+        HttpsURLConnection connection=open(value);
+        try {
+            int code=connection.getResponseCode();
+            if (code!=200) throw new ApiError(502,"Amazon traffic report could not be downloaded.",retry(connection));
+            try (InputStream body=connection.getInputStream()) {
+                InputStream stream=compression.equals("GZIP") ? new java.util.zip.GZIPInputStream(body) : body;
+                return new JSONObject(read(stream,16*1024*1024));
+            }
+        } finally { connection.disconnect(); }
+    }
+    private JSONObject trafficApi(String path,JSONObject body) throws Exception {
+        HttpsURLConnection connection=open(REPORTS+path);
+        try {
+            connection.setRequestProperty("x-amz-access-token",token());
+            connection.setRequestProperty("User-Agent","AzuliaAndroid/0.1");
+            if (body!=null) {
+                byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);
+                connection.setRequestMethod("POST");
+                connection.setRequestProperty("Content-Type","application/json");
+                connection.setDoOutput(true);
+                connection.setFixedLengthStreamingMode(bytes.length);
+                try (java.io.OutputStream output=connection.getOutputStream()) { output.write(bytes); }
+            }
+            int status=connection.getResponseCode();
+            if (status==401) { synchronized(this) { access=""; until=0; } }
+            if (status<200 || status>=300) throw new ApiError(status,"Amazon Sales and Traffic could not be fetched.",Math.max(status==403?3600:60,retry(connection)));
+            return new JSONObject(read(connection.getInputStream(),32768));
+        } finally { connection.disconnect(); }
+    }
     static HttpsURLConnection open(String url) throws Exception {
         HttpsURLConnection connection=(HttpsURLConnection)new URL(url).openConnection(); connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(15000); connection.setReadTimeout(30000); connection.setUseCaches(false); return connection;
     }

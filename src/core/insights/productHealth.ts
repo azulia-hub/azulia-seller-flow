@@ -51,7 +51,7 @@ export function compareProductHealth(now: SkuProfitSummary, old: SkuProfitSummar
   if (now.soldQuantity < 10 || old.soldQuantity < 10) return []
   const signals: ProductHealthSignal[] = []
   if (now.profitReady && old.profitReady && !now.missingCost && !old.missingCost &&
-      now.netDeliveredQuantity > 0 && old.netDeliveredQuantity > 0) {
+      now.profitPerDeliveredUnit !== null && old.profitPerDeliveredUnit !== null) {
     const current = now.profitPerDeliveredUnit, previous = old.profitPerDeliveredUnit
     if (previous - current >= Math.max(10, Math.abs(previous) * 0.2)) {
       signals.push({ metric: 'profit', current, previous, largestContributor: profitContributor(now, old) })

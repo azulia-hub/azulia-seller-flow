@@ -3,6 +3,7 @@ import { openDeviceStore } from './deviceStore.ts'
 import { preferences } from '../../src/core/settings/preferences.ts'
 const device=await openDeviceStore(workerData.directory)
 const engine=await import(workerData.engine)
+const trafficReader=engine.createTrafficReader(workerData.credentials)
 let optionalBusy=false, pendingInventoryForce=false
 parentPort!.on('message',async ({snapshot,forceInventory})=>{
   pendingInventoryForce ||= Boolean(forceInventory)
@@ -27,6 +28,7 @@ parentPort!.on('message',async ({snapshot,forceInventory})=>{
       try { reviewsPending=(await engine.runReviewCycle(storage,{account:snapshot.connectionKey,orders:engine.reviewOrders(snapshot.orders??[],snapshot.records),freshOrdersAt:snapshot.ordersCheckedAt??null},engine.createReviewTransport(workerData.credentials))).pending } catch { /* Review failures never invalidate saved readings. */ }
       parentPort!.postMessage({optional:true,reviewsPending})
       if(!reviewsPending){
+        try { await engine.syncTraffic(snapshot.connectionKey,storage,trafficReader,AbortSignal.timeout(35000)) } catch { /* Optional traffic sync preserves completed readings. */ }
         const force=pendingInventoryForce;pendingInventoryForce=false
         try { await engine.syncInventory(snapshot.connectionKey,snapshot,storage,engine.createInventoryReader(workerData.credentials),force) } catch { /* Optional inventory failures never block completed readings. */ }
       }

@@ -358,6 +358,12 @@ Return loss is the non-negative refund-side operating outflow after adding recov
 Reason:
 This prevents returned inventory from being charged as consumed COGS, avoids double-counting original order fees, and ensures SKU-level return losses add back to order totals.
 
+The return-loss drilldown now credits inventory recovery only after a matching
+order/SKU physical inspection. Return losses are displayed by SKU and return
+classification. Shared return adjustments are allocated by refund value and
+SKU-tagged amounts stay with their SKU. The operating profit COGS policy is
+unchanged by this return-loss view.
+
 ## ADR-021 — Local import history and same-period comparison
 
 Decision:

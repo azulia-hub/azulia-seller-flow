@@ -1,0 +1,1 @@
+ERR 2026-12-04T20:30:47.813 ?.18       vim_mktempdir:3327: tempdir root has invalid permissions (40777): /tmp/nvim.rf

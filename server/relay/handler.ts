@@ -1,3 +1,4 @@
+import { createTrafficReader } from '../../src/adapters/amazon-traffic/reader'
 import { createPayoutReader } from '../../src/adapters/amazon-api/payouts'
 import { createReviewTransport } from '../../src/adapters/amazon-reviews/transport'
 import { createInventoryReader } from '../../src/adapters/amazon-inventory/reader'
@@ -38,9 +39,16 @@ export async function handleAmazonRelay(request: Request, upstream: typeof fetch
       const token = await requirePilotAccessToken({ AMAZON_SP_CLIENT_ID: value(body.clientId, 1024), AMAZON_SP_CLIENT_SECRET: value(body.clientSecret, 2048), AMAZON_SP_REFRESH_TOKEN: value(body.refreshToken) }, upstream)
       return json({ accessToken: token, expiresIn: 2700 })
     }
-    if (!['finance', 'payouts', 'purchases', 'order', 'orderItems', 'catalog', 'inventory', 'reviewOrder', 'reviewEligibility', 'reviewSubmit'].includes(action)) return json({ error: 'Unsupported operation.' }, 400)
+    if (!['finance', 'payouts', 'traffic', 'purchases', 'order', 'orderItems', 'catalog', 'inventory', 'reviewOrder', 'reviewEligibility', 'reviewSubmit'].includes(action)) return json({ error: 'Unsupported operation.' }, 400)
     const token = value(body.accessToken), credentials = {}, nextToken = body.nextToken === undefined || body.nextToken === null ? null : value(body.nextToken)
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(45000)])
+    if (action === 'traffic') {
+      const step = body.step
+      if (step !== 'start' && step !== 'status' && step !== 'document') return json({ error: 'Unsupported traffic operation.' }, 400)
+      return json(await createTrafficReader(credentials, upstream, token)(step === 'start'
+        ? { step, end: value(body.end, 10) } : step === 'status' ? { step, id: value(body.id, 180) }
+          : { step, id: value(body.id, 180), end: value(body.end, 10) }, signal))
+    }
     if (action === 'payouts') return json(await createPayoutReader(credentials, upstream, token)(signal))
     if(action==='reviewOrder')return json(await createReviewTransport(credentials,upstream,token).order(value(body.orderId,19),signal))
     if(action==='reviewEligibility')return json({eligible:await createReviewTransport(credentials,upstream,token).eligible(value(body.orderId,19),signal)})

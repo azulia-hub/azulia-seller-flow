@@ -1,12 +1,12 @@
 import type { SkuAdvertisingSummary } from './advertisingSummary'
 import type { OrderProfitSummary, SkuProfitSummary } from './orderProfit'
-import { buildReturnTrend } from './returnSummary'
+import { buildReturnTrend, type SkuReturnSummary } from './returnSummary'
 import { canonicalDateKey } from './dashboardSummary'
 import { summarizeAdvertising, type AdvertisingTrendPoint } from './advertisingSummary'
 
 export interface SkuWaterfallItem { readonly id: string; readonly label: string; readonly value: number; readonly kind: 'INCOME' | 'COST' | 'ADJUSTMENT' }
 export interface SkuWorkspaceSummary {
-  readonly snapshot: readonly { label: string; value: number; format: 'MONEY' | 'PERCENT' | 'NUMBER' }[]
+  readonly snapshot: readonly { label: string; value: number | null; format: 'MONEY' | 'PERCENT' | 'NUMBER' }[]
   readonly waterfall: readonly SkuWaterfallItem[]
   readonly returns: { readonly rtoRate: number; readonly customerReturnRate: number; readonly returnLoss: number; readonly lossPerReturn: number; readonly charges: number; readonly shippingReversals: number; readonly recoveredCogs: number; readonly reimbursements: number; readonly trend: ReturnType<typeof buildReturnTrend> }
   readonly advertising: { readonly direct: number; readonly tacos: number | null; readonly roas: number | null; readonly profitBeforeAds: number; readonly profitAfterAds: number | null; readonly marginImpact: number | null; readonly breakEvenTacos: number; readonly attribution: string; readonly trend: readonly AdvertisingTrendPoint[] }
@@ -14,7 +14,7 @@ export interface SkuWorkspaceSummary {
 
 const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
 
-export function buildSkuWorkspace(product: SkuProfitSummary, advertising?: SkuAdvertisingSummary): SkuWorkspaceSummary {
+export function buildSkuWorkspace(product: SkuProfitSummary, advertising?: SkuAdvertisingSummary, returnDetails?: SkuReturnSummary): SkuWorkspaceSummary {
   const events = [...new Map(product.orders.flatMap(order => order.events).map(event => [event.id, event])).values()]
   const directAds = advertising?.directAdsSpend ?? product.advertising
   const hasDirectAttribution = directAds > 0
@@ -25,7 +25,7 @@ export function buildSkuWorkspace(product: SkuProfitSummary, advertising?: SkuAd
       { label: 'Pre-ad margin', value: product.grossSales ? product.profitBeforeAds / product.grossSales * 100 : 0, format: 'PERCENT' }, { label: 'Units sold', value: product.soldQuantity, format: 'NUMBER' },
       { label: 'Net delivered', value: product.netDeliveredQuantity, format: 'NUMBER' }, { label: 'Return rate', value: product.returnRate, format: 'PERCENT' },
       { label: 'Average selling price', value: product.averageSellingPrice, format: 'MONEY' }, { label: 'Profit / delivered unit', value: product.profitPerDeliveredUnit, format: 'MONEY' },
-      { label: 'Pre-ad profit / delivered unit', value: product.netDeliveredQuantity ? product.profitBeforeAds / product.netDeliveredQuantity : 0, format: 'MONEY' }, { label: 'Break-even TACOS', value: product.breakEvenTacos, format: 'PERCENT' },
+      { label: 'Pre-ad profit / delivered unit', value: product.profitReady && product.netDeliveredQuantity > 0 ? product.profitBeforeAds / product.netDeliveredQuantity : null, format: 'MONEY' }, { label: 'Break-even TACOS', value: product.breakEvenTacos, format: 'PERCENT' },
     ],
     waterfall: [
       { id: 'sales', label: 'Gross sales', value: product.grossSales, kind: 'INCOME' }, { id: 'refunds', label: 'Product refunds', value: -(product.grossSales - product.netProductRevenue), kind: 'COST' },
@@ -35,7 +35,7 @@ export function buildSkuWorkspace(product: SkuProfitSummary, advertising?: SkuAd
       { id: 'reimbursements', label: 'Reimbursements', value: product.reimbursements, kind: 'INCOME' }, { id: 'other', label: 'Other operating adjustments', value: product.otherOperating, kind: 'ADJUSTMENT' },
       { id: 'cogs', label: 'Net COGS', value: -product.netCogs, kind: 'COST' }, { id: 'profit', label: hasDirectAttribution ? 'Profit after direct ads' : 'Profit before ads', value: profitAfterDirectAds ?? product.profitBeforeAds, kind: 'ADJUSTMENT' },
     ],
-    returns: { rtoRate: product.soldQuantity ? product.rtoQuantity / product.soldQuantity * 100 : 0, customerReturnRate: product.soldQuantity ? product.customerReturnQuantity / product.soldQuantity * 100 : 0, returnLoss: product.returnLoss, lossPerReturn: product.returnQuantity ? product.returnLoss / product.returnQuantity : 0, charges: product.returnCharges, shippingReversals: product.shippingFeeReversals, recoveredCogs: product.recoveredCogs, reimbursements: product.reimbursements, trend: buildReturnTrend(events, 'DAY') },
+    returns: { rtoRate: product.soldQuantity ? product.rtoQuantity / product.soldQuantity * 100 : 0, customerReturnRate: product.soldQuantity ? product.customerReturnQuantity / product.soldQuantity * 100 : 0, returnLoss: returnDetails?.returnLoss ?? product.returnLoss, lossPerReturn: product.returnQuantity ? (returnDetails?.returnLoss ?? product.returnLoss) / product.returnQuantity : 0, charges: product.returnCharges, shippingReversals: product.shippingFeeReversals, recoveredCogs: returnDetails?.cogsRecovered ?? product.recoveredCogs, reimbursements: product.reimbursements, trend: buildReturnTrend(events, 'DAY') },
     advertising: { direct: directAds, tacos: hasDirectAttribution && product.grossSales ? directAds / product.grossSales * 100 : null, roas: hasDirectAttribution ? product.grossSales / directAds : null, profitBeforeAds: product.profitBeforeAds, profitAfterAds: profitAfterDirectAds, marginImpact: hasDirectAttribution && product.grossSales ? directAds / product.grossSales * 100 : null, breakEvenTacos: product.breakEvenTacos, attribution: hasDirectAttribution ? 'DIRECT' : 'UNATTRIBUTED', trend: summarizeAdvertising(events).trend },
   }
 }

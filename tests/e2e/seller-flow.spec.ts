@@ -48,14 +48,14 @@ test('uploads a report and follows Dashboard → metric → SKU → order', asyn
   await page.locator('.global-filter-card').evaluate((element: HTMLDetailsElement) => { element.open = true })
   await expect(page.getByLabel('Time period')).toHaveValue('ALL')
   await page.locator('.global-filter-card').evaluate((element: HTMLDetailsElement) => { element.open = true })
-  await expect(page.getByLabel('Calculate by')).toHaveValue('SALE_PERIOD_ORDERS')
+  await expect(page.locator('.global-filter-card')).toContainText('Orders by purchase date')
+  await navigate(page, 'Settings')
   await expect(page.getByRole('region', { name:'Calculation coverage' })).toContainText('orders in this purchase period')
   await page.getByRole('button', { name:/financial records excluded/ }).click()
   await expect(page.getByRole('dialog')).toContainText('Excluded financial records')
   await expect(page.getByRole('dialog')).toContainText('Purchase date not verified')
   await page.getByRole('button', { name:'Close excluded records' }).click()
-  await page.locator('.global-filter-card').evaluate((element: HTMLDetailsElement) => { element.open = true })
-  await page.getByLabel('Calculate by').selectOption('POSTED_ACTIVITY')
+  await navigate(page, 'Dashboard')
   await page.getByText('More financial details').click()
   await expect(page.getByRole('button', { name: /Profit per delivered unit/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /Break-even TACOS/ })).toBeVisible()
@@ -73,7 +73,7 @@ test('uploads a report and follows Dashboard → metric → SKU → order', asyn
 
 test('downloads an audit workbook for the active filters', async ({ page }) => {
   await uploadReport(page)
-  await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
+  await navigate(page, 'Reports')
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export audit workbook' }).click()
   const result = await download
