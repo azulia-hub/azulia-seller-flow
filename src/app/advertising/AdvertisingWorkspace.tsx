@@ -7,7 +7,7 @@ import { useAdsCatalog } from './useAdsCatalog'
 import { VisibleAdsAsins } from '../../features/advertising-workspace/ui/VisibleAsins'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AdvertisingWorkspaceView } from '../../features/advertising-workspace/ui/AdvertisingWorkspaceView'
-import type { AdvertisingDateRange, AdvertisingGroup, AdvertisingEntity, AdvertisingViewQuery, AdvertisingWorkspaceViewProps } from '../../features/advertising-workspace/contract'
+import type { AdvertisingGroup, AdvertisingEntity, AdvertisingViewQuery, AdvertisingWorkspaceViewProps } from '../../features/advertising-workspace/contract'
 import type { CanonicalFinancialEvent } from '../../core/data/types'
 import type { ProductCost } from '../../core/costs/types'
 import type { MissingCostPolicy } from '../../core/costs/calculateCosts'
@@ -55,7 +55,7 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
   const [entity, setEntity] = useState<AdvertisingEntity | null>(props.initialProduct ? { kind: 'PRODUCT', id: props.initialProduct } : null)
   const [detailContext, setDetailContext] = useState<AdvertisingQuery | null>(null)
   const termHistoryKey = useId()
-  const [term, setTerm] = useState<{ id: string; range: AdvertisingDateRange } | null>(null)
+  const [term, setTerm] = useState<{ id: string } | null>(null)
   const termEntry = useRef<typeof term>(null)
   const termOpen = useRef(false)
   const termOrigin = useRef<{ trigger: HTMLElement | null; drawer: HTMLElement | null; scroll: number } | null>(null)
@@ -86,7 +86,7 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
   const connected = props.connection.enabled && props.connection.supported && Boolean(status?.configured && props.report?.id === `ads-api:${status.profileId}`)
   useEffect(() => { if (props.connection.enabled) void props.connection.requestRange(false, { from: query.from, to: query.to }) }, [props.connection.requestRange, props.connection.enabled, query.from, query.to])
   const configuration = useAdsEntities(status?.profileId ?? null, connected, refresh)
-  const supplemental = useSupplementalAds({ enabled: connected, profileId: status?.profileId ?? null, from: query.from, to: query.to, refresh, termRange: term?.range })
+  const supplemental = useSupplementalAds({ enabled: connected, profileId: status?.profileId ?? null, from: query.from, to: query.to, refresh })
   useEffect(() => {
     let current = true
     setGroupKey(null); setGroupError(null)
@@ -113,7 +113,7 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
     sourceOrders: props.sourceOrders, includeCustomerTax: props.includeCustomerTax, estimateMissingPrices: props.estimateMissingPrices,
     coverage: props.financialCoverage, uploadedFrom: props.financialFrom, uploadedTo: props.financialTo, compatible: props.financialCompatible,
   }), [props.events, props.costs, props.policy, props.sourceOrders, props.includeCustomerTax, props.estimateMissingPrices, props.financialCoverage, props.financialFrom, props.financialTo, props.financialCompatible])
-  const calculationInput = useMemo<AdvertisingCalculationInput>(() => ({ source, query, detailContext, searchTermSelection: term, advertiser: status?.accountName ?? 'Selected report', asOf: new Date().toISOString(),
+  const calculationInput = useMemo<AdvertisingCalculationInput>(() => ({ source, query, detailContext, searchTermSelection: term ? { id: term.id, range: query } : null, advertiser: status?.accountName ?? 'Selected report', asOf: new Date().toISOString(),
     financialInput, skuAliases, productNames: props.productNames, groups, selectedEntity: entity, supplemental: supplementalSources, entities: configuration?.snapshot, refreshing: false, error: null,
   }), [source, query, detailContext, term, status?.accountName, financialInput, skuAliases, props.productNames, groups, entity, supplementalSources, configuration?.snapshot])
   const calculation = useAdvertisingCalculation(calculationInput)
@@ -131,18 +131,19 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
     crossSales: reviewedModel.detail.crossSales.map(item => ({ ...item, advertisedImageUrl: image(item.advertisedProduct, item.advertisedAsin), purchasedImageUrl: image(item.purchasedProduct ?? '', item.purchasedAsin) })),
   } : null, searchTermDetail: term && reviewedModel.searchTermDetail?.entity.id === term.id ? { ...reviewedModel.searchTermDetail,
     imageUrl: image(term.id, reviewedModel.searchTermDetail.imageAsin),
-    notices: [...reviewedModel.searchTermDetail.notices, ...(supplemental?.termError ? [supplemental.termError] : []), ...(supplemental?.errors.filter(error => error.startsWith('searchTerm:')) ?? [])],
+    notices: [...reviewedModel.searchTermDetail.notices, ...(supplemental?.errors.filter(error => error.startsWith('searchTerm:')) ?? [])],
   } : null } : null
   function changeQuery(patch: Partial<AdvertisingViewQuery>) {
     const next = { ...query, ...patch }
     if (!validAdsDate(next.from) || !validAdsDate(next.to) || next.from > next.to) { setQueryError('Choose valid start/end dates, with the end on or after the start.'); return }
     if (next.targetAcos !== undefined && (!Number.isFinite(next.targetAcos) || next.targetAcos <= 0 || next.targetAcos > 100)) { setQueryError('Target ACOS must be above 0 and at most 100%.'); return }
-    setQueryError(null); setQuery(next); setDetailContext(null)
+    setQueryError(null); setQuery(next)
+    if (patch.from === undefined && patch.to === undefined) setDetailContext(null)
     if (patch.scope || patch.campaignId !== undefined) setEntity(null)
   }
   function openEntity(next: AdvertisingEntity) {
     if (next.kind === 'SEARCH_TERM') {
-      const entry = { id: next.id, range: { from: displayModel?.query.from ?? query.from, to: displayModel?.query.to ?? query.to } }
+      const entry = { id: next.id }
       const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
       const drawer = trigger?.closest<HTMLElement>('.adsw-detail-drawer') ?? null
       termOrigin.current = { trigger, drawer, scroll: drawer?.scrollTop ?? window.scrollY }
@@ -169,9 +170,7 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
     if (group) { setQuery(current => ({ ...current, scope: { kind: 'GROUP', groupId: group.id, version: group.version, productIds: group.productIds }, page: 1 })); setEntity({ kind: 'GROUP', id: group.id }) }
   }
   if (!displayModel) return <section role="status" className="workspace-loading">{calculation.error ?? 'Preparing advertising results…'}</section>
-  return <VisibleAdsAsins.Provider value={setDetailAsins}><AdvertisingWorkspaceView model={displayModel} formatMoney={props.formatMoney} onQueryChange={changeQuery} onOpenEntity={openEntity} onCloseDetail={() => { setEntity(null); setDetailContext(null) }} termRange={term?.range} onTermRangeChange={range => {
-    if (term) { termEntry.current = { ...term, range }; setTerm(termEntry.current) }
-  }} onCloseSearchTerm={() => {
+  return <VisibleAdsAsins.Provider value={setDetailAsins}><AdvertisingWorkspaceView model={displayModel} formatMoney={props.formatMoney} onQueryChange={changeQuery} onOpenEntity={openEntity} onCloseDetail={() => { setEntity(null); setDetailContext(null) }} requestedRange={query} onCloseSearchTerm={() => {
     if (window.history.state?.azuliaSearchTerm === termHistoryKey) window.history.back()
     else setTerm(null)
   }} onOpenSettings={props.onOpenSettings} onOpenFinancialProduct={props.onOpenFinancialProduct} onSaveGroup={saveGroup}

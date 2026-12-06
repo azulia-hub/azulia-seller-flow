@@ -5,7 +5,12 @@ export interface PackingRow { product: string; quantity: number; parcels: number
 export interface LabelSummary { file: string; page: number; half: 'top' | 'bottom'; products: Product[] }
 export interface CutterInput { name: string; bytes: ArrayBuffer }
 export interface LabelPlacement { scalePercent: number; rightMm: number; downMm: number }
-export interface CutterOptions { packingList: boolean; placement?: LabelPlacement }
+export const labelPapers = {
+  A4: { label: 'A4', width: 595, height: 842, columns: 2, labelsPerPage: 4 },
+  '4x6': { label: '4 × 6 inch', width: 288, height: 432, columns: 1, labelsPerPage: 1 },
+} as const
+export type LabelPaper = keyof typeof labelPapers
+export interface CutterOptions { packingList: boolean; paper?: LabelPaper; placement?: LabelPlacement }
 export interface CutterFonts { normal: ArrayBuffer; bold: ArrayBuffer }
 export interface CutterResult {
   pdf: Uint8Array<ArrayBuffer>
@@ -14,6 +19,7 @@ export interface CutterResult {
   labels: number
   units: number
   pages: number
+  paper: LabelPaper
   sources: { name: string; labels: number }[]
   products: PackingRow[]
 }

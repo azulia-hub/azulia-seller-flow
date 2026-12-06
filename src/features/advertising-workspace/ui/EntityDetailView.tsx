@@ -32,7 +32,7 @@ import {
 interface EntityDetailViewProps {
   readonly detail: AdvertisingDetailModel
   readonly calculationError?: string | null
-  readonly dateFilter?: { range: AdvertisingDateRange; onChange: (range: AdvertisingDateRange) => void }
+  readonly dateFilter?: { range: AdvertisingDateRange; appliedRange: AdvertisingDateRange; onChange: (range: AdvertisingDateRange) => void }
   readonly formatMoney: (n: number) => string
   readonly onCloseDetail: () => void
   readonly onOpenEntity: (entity: AdvertisingEntity) => void
@@ -63,9 +63,10 @@ export function EntityDetailView({
   const dialog = useDialogFocus(true, onCloseDetail)
   const [activeSection, setActiveSection] = useState<DetailSection>(sections[0] ?? 'summary')
 
+  const isSearchTerm = detail.entity.kind === 'SEARCH_TERM'
   const [draftRange, setDraftRange] = useState(dateFilter?.range)
   const validRange = draftRange && validAdsDate(draftRange.from) && validAdsDate(draftRange.to) && draftRange.from <= draftRange.to
-  const awaitingRange = dateFilter && (detail.range?.from !== dateFilter.range.from || detail.range?.to !== dateFilter.range.to)
+  const awaitingRange = dateFilter && (dateFilter.appliedRange.from !== dateFilter.range.from || dateFilter.appliedRange.to !== dateFilter.range.to)
   function changeDate(field: keyof AdvertisingDateRange, value: string) {
     if (!draftRange || !dateFilter) return
     const next = { ...draftRange, [field]: value }
@@ -83,7 +84,7 @@ export function EntityDetailView({
       aria-modal="true"
       aria-label={`Detail: ${detail.title}`}
     >
-      <div className={dateFilter ? "adsw-detail-drawer adsw-search-term-drawer" : "adsw-detail-drawer"} data-testid="entity-detail-drawer">
+      <div className={isSearchTerm ? "adsw-detail-drawer adsw-search-term-drawer" : "adsw-detail-drawer"} data-testid="entity-detail-drawer">
         <header className="adsw-detail-header">
           <div className="adsw-detail-title-group">
             <span className="adsw-detail-kind">{detail.entity.kind}</span>
@@ -108,7 +109,7 @@ export function EntityDetailView({
               type="button"
               className="adsw-btn"
               onClick={onCloseDetail}
-              aria-label={dateFilter ? 'Back to search terms' : 'Back to workspace'}
+              aria-label={isSearchTerm ? 'Back to search terms' : 'Back to workspace'}
             >
               ← Back
             </button>
@@ -118,16 +119,17 @@ export function EntityDetailView({
         <div className="adsw-detail-body">
           {dateFilter && draftRange ? (
             <div className="adsw-field">
-              <span className="adsw-label">Search term date range</span>
-              <div className="adsw-date-group adsw-term-dates">
-                <label>From <input className="adsw-input" type="date" aria-label="Search term start date" value={draftRange.from} onChange={event => changeDate('from', event.target.value)} /></label>
-                <label>To <input className="adsw-input" type="date" aria-label="Search term end date" value={draftRange.to} onChange={event => changeDate('to', event.target.value)} /></label>
+              <span className="adsw-label">Campaign date range</span>
+              <div className="adsw-date-group adsw-detail-dates">
+                <label>From <input className="adsw-input" type="date" aria-label="Campaign start date" value={draftRange.from} onChange={event => changeDate('from', event.target.value)} /></label>
+                <label>To <input className="adsw-input" type="date" aria-label="Campaign end date" value={draftRange.to} onChange={event => changeDate('to', event.target.value)} /></label>
               </div>
             </div>
           ) : null}
           {dateFilter && !validRange ? <p role="status">Choose valid dates with the end on or after the start.</p> : awaitingRange ? (
-            <p role="status">{calculationError ?? 'Updating search-term metrics…'}</p>
-          ) : <>
+            <p role="status">{calculationError ?? 'Updating campaign metrics…'}</p>
+          ) : null}
+          <div className="adsw-detail-content" hidden={Boolean(dateFilter && (!validRange || awaitingRange))}>
 
           {detail.summary && detail.summary.length > 0 ? (
             <SummaryCards metrics={detail.summary} formatMoney={formatMoney} />
@@ -258,7 +260,7 @@ export function EntityDetailView({
           {currentSection === 'crossSales' && (
             <DetailCrossSalesSection crossSales={detail.crossSales} formatMoney={formatMoney} />
           )}
-          </>}
+          </div>
         </div>
       </div>
     </div>

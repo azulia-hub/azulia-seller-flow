@@ -1,6 +1,6 @@
 import * as pdf from 'mupdf'
 import { LabelLayoutError } from './products'
-import type { CutterFonts, LabelPlacement, PackingRow } from './types'
+import type { CutterFonts, LabelPlacement, PackingRow, labelPapers, LabelPaper } from './types'
 import type { ShippingLabel } from './extract'
 
 export function textWidth(text: string, font: pdf.Font, size: number) {
@@ -36,12 +36,12 @@ export function fittedLines(text: string, font: pdf.Font, width = 273.5, height 
       if (lines.length * lineHeight <= height) return { lines, size, lineHeight }
     }
   }
-  throw new LabelLayoutError('Full product name does not fit legibly in a four-label sheet; manual review needed.')
+  throw new LabelLayoutError('Full product name does not fit legibly in the shipping label; manual review needed.')
 }
-function putText(text: string, font: pdf.Font, name: string, size: number, x: number, y: number) {
+function putText(text: string, font: pdf.Font, name: string, size: number, x: number, y: number, pageHeight = 842) {
   checkGlyphs(text, font)
   const hex = Array.from(text).map(c => font.encodeCharacter(c).toString(16).padStart(4, '0')).join('')
-  return `BT /${name} ${size} Tf 1 0 0 1 ${x} ${842 - y} Tm <${hex}> Tj ET\n`
+  return `BT /${name} ${size} Tf 1 0 0 1 ${x} ${pageHeight - y} Tm <${hex}> Tj ET\n`
 }
 function finish(doc: pdf.PDFDocument, title: string) {
   doc.setMetaData('info:Title', title); doc.setMetaData('info:Creator', 'amazon-labels')
@@ -65,15 +65,20 @@ function placementOffset(placement: LabelPlacement) {
   }
   return { scale, right, down }
 }
-export function renderLabels(labels: ShippingLabel[], fonts: CutterFonts, placement?: LabelPlacement) {
+export function renderLabels(labels: ShippingLabel[], fonts: CutterFonts, layout: (typeof labelPapers)[LabelPaper], placement?: LabelPlacement) {
+  const { width: pageWidth, height: pageHeight, columns, labelsPerPage } = layout
+  const cellWidth = pageWidth / columns, cellHeight = pageHeight / (labelsPerPage / columns)
   const adjustment = placement ? placementOffset(placement) : null
   const doc = new pdf.PDFDocument(), f = fontsFor(doc, fonts)
   try {
-    for (let start = 0; start < labels.length; start += 4) {
+    for (let start = 0; start < labels.length; start += labelsPerPage) {
       let content = ''
       const images: Record<string, pdf.PDFObject> = {}
-      for (let j = start; j < Math.min(start + 4, labels.length); j++) {
-        const label = labels[j], x = (j % 2) * 297.5, y = Math.floor((j % 4) / 2) * 421, left = x + 23.75
+      for (let j = start; j < Math.min(start + labelsPerPage, labels.length); j++) {
+        const label = labels[j], slot = j - start
+        const x = (slot % columns) * cellWidth + (cellWidth - 297.5) / 2
+        const y = Math.floor(slot / columns) * cellHeight + (cellHeight - 421) / 2
+        const left = x + 23.75
         const scale = 250 / label.width, fullHeight = label.height * scale
         if (label.image.getBitsPerComponent() < 8) {
           // Recreate the Python extractor's lossless PNG round trip. Indexed
@@ -86,27 +91,27 @@ export function renderLabels(labels: ShippingLabel[], fonts: CutterFonts, placem
           const imageTop = destinationY - top * scale
           // PyMuPDF serializes its source-to-sheet scale to five decimals.
           // Retain that rounding too, including the 1200px input variant.
-          const placedScale = Number(scale.toFixed(5)), base = Number((842 - imageTop - fullHeight).toFixed(5))
+          const placedScale = Number(scale.toFixed(5)), base = Number((pageHeight - imageTop - fullHeight).toFixed(5))
           const width = label.width * placedScale, height = label.height * placedScale
           return `q ${left} ${base + (label.height - bottom) * placedScale} ${width} ${(bottom - top) * placedScale} re W n ${width} 0 0 ${height} ${left} ${base} cm /L${j} Do Q\n`
         }
         if (adjustment) {
           const { scale, right, down } = adjustment
           const dx = (1 - scale) * (x + 148.75) + right
-          const dy = (1 - scale) * (842 - y - 210.5) - down
+          const dy = (1 - scale) * (pageHeight - y - 210.5) - down
           content += `q ${scale} 0 0 ${scale} ${dx.toFixed(6)} ${dy.toFixed(6)} cm\n`
         }
         content += imagePart(0, 1348, y + 5) + imagePart(1500, label.height, y + 352)
         const total = label.products.reduce((sum, p) => sum + p.quantity, 0)
         const heading = label.products.length === 1 ? `QTY: ${total}` : `${label.products.length} PRODUCTS | TOTAL QTY: ${total}`
-        if (total > 1) content += `q .94 g 0 G 1 w ${x + 12} ${842 - y - 302} 273.5 15 re B Q\n`
-        content += putText(heading, f.bold, 'bold', 10, x + 16, y + 298)
+        if (total > 1) content += `q .94 g 0 G 1 w ${x + 12} ${pageHeight - y - 302} 273.5 15 re B Q\n`
+        content += putText(heading, f.bold, 'bold', 10, x + 16, y + 298, pageHeight)
         const description = label.products.length === 1 ? label.products[0].name : label.products.map(p => `[${p.quantity}x] ${p.name}`).join(' ')
         const fitted = fittedLines(description, f.normal)
-        fitted.lines.forEach((line, index) => { content += putText(line, f.normal, 'normal', fitted.size, x + 12, y + 305 + fitted.size + index * fitted.lineHeight) })
+        fitted.lines.forEach((line, index) => { content += putText(line, f.normal, 'normal', fitted.size, x + 12, y + 305 + fitted.size + index * fitted.lineHeight, pageHeight) })
         if (adjustment) content += 'Q\n'
       }
-      const page = doc.addPage([0, 0, 595, 842], 0, { Font: f.resources, XObject: images }, content)
+      const page = doc.addPage([0, 0, pageWidth, pageHeight], 0, { Font: f.resources, XObject: images }, content)
       doc.insertPage(-1, page); page.destroy(); Object.values(images).forEach(image => image.destroy())
     }
     return finish(doc, 'Amazon Easy Ship labels - full product names')

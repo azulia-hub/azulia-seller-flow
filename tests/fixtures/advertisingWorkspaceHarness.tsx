@@ -698,6 +698,7 @@ function Harness() {
     <div style={{ padding: 16, maxWidth: 1400, margin: '0 auto' }}>
       <AdvertisingWorkspaceView
         model={displayModel}
+        requestedRange={query}
         formatMoney={formatMoney}
         onQueryChange={patch => setQuery(prev => ({ ...prev, ...patch }))}
         onOpenEntity={() => setDetail(detailSortMode ? {

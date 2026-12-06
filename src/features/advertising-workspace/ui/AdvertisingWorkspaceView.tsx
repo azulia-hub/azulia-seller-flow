@@ -18,8 +18,7 @@ export function AdvertisingWorkspaceView({
   onQueryChange,
   onOpenEntity,
   onCloseDetail,
-  termRange,
-  onTermRangeChange,
+  requestedRange,
   onCloseSearchTerm,
   onRefresh,
   onOpenSettings,
@@ -375,6 +374,10 @@ export function AdvertisingWorkspaceView({
           <EntityDetailView
             key={`${model.detail.entity.kind}:${model.detail.entity.id}`}
             detail={model.detail}
+            calculationError={model.error}
+            dateFilter={model.detail.entity.kind === 'CAMPAIGN' ? {
+              range: requestedRange, appliedRange: query, onChange: ({ from, to }) => onQueryChange({ from, to, page: 1 }),
+            } : undefined}
             formatMoney={formatMoney}
             onCloseDetail={onCloseDetail}
             onOpenEntity={onOpenEntity}
@@ -383,7 +386,7 @@ export function AdvertisingWorkspaceView({
         </div>
       ) : null}
 
-      {model.searchTermDetail && termRange && onTermRangeChange && onCloseSearchTerm ? (
+      {model.searchTermDetail && onCloseSearchTerm ? (
         <EntityDetailView
           key={model.searchTermDetail.entity.id}
           detail={model.searchTermDetail}
@@ -391,8 +394,6 @@ export function AdvertisingWorkspaceView({
           onCloseDetail={onCloseSearchTerm}
           onOpenEntity={onOpenEntity}
           onOpenFinancialProduct={onOpenFinancialProduct}
-          calculationError={model.error}
-          dateFilter={{ range: termRange, onChange: onTermRangeChange }}
         />
       ) : null}
 

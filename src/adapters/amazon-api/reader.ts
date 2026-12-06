@@ -18,7 +18,11 @@ export function createActivityReader(credentials: PilotCredentials, request: typ
     if (!token || Date.now() >= until) { token = await sourceAccessToken(credentials, request); until = Date.now() + 45 * 60000 }
     if (!token) throw new SourceError('Amazon authorization failed. Check the local credentials.', 900, 401)
     const url = new URL('https://sellingpartnerapi-eu.amazon.com/finances/2024-06-19/transactions')
-    url.search = new URLSearchParams({ marketplaceId: 'A21TJRUUN4KGV', ...(job.orderId ? { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: job.orderId } : { postedAfter: job.from, postedBefore: job.to }), ...(job.nextToken ? { nextToken: job.nextToken } : {}) }).toString()
+    // Adjacent coverage windows can leave a subsecond gap that Finance rejects.
+    const duration = Date.parse(job.to) - Date.parse(job.from)
+    const postedAfter = !job.orderId && duration > 0 && duration < 1000
+      ? new Date(Date.parse(job.to) - 5 * 60000).toISOString() : job.from
+    url.search = new URLSearchParams({ marketplaceId: 'A21TJRUUN4KGV', ...(job.orderId ? { relatedIdentifierName: 'ORDER_ID', relatedIdentifierValue: job.orderId } : { postedAfter, postedBefore: job.to }), ...(job.nextToken ? { nextToken: job.nextToken } : {}) }).toString()
     const response = await request(url, { redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]), headers: { 'x-amz-access-token': token, 'User-Agent': 'Azulia/0.1' } })
     if (!response.ok) {
       await response.body?.cancel()

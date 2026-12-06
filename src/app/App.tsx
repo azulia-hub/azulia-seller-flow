@@ -110,7 +110,7 @@ const ReturnAnalysis = lazy(() => import('../features/returns/ReturnAnalysis').t
 const AdvertisingWorkspace = lazy(() => import('./advertising/AdvertisingWorkspace').then(module => ({ default: module.AdvertisingWorkspace })))
 const DataSettingsPage = lazy(() => import('../features/settings/DataSettingsPage').then(module => ({ default:module.DataSettingsPage })))
 
-type PeriodChoice = TimePeriodPreset | 'ALL' | 'CUSTOM'
+type PeriodChoice = TimePeriodPreset | 'CUSTOM'
 
 export function App() {
   const [automaticEnabled, setAutomaticEnabled] = useState(() => { try { return localStorage.getItem('azulia.report-delivery') !== 'manual' } catch { return true } })
@@ -299,24 +299,16 @@ export function App() {
   useEffect(() => {
     if (!dateExtent.min || !dateExtent.max) return
     if (periodChoice === 'CUSTOM') return
-    if (isApiData && periodChoice && periodChoice !== 'ALL' && periodAnchor) {
-      const current = resolveTimePeriod(periodChoice, periodAnchor).current
+    if (isApiData && periodAnchor) {
+      const next = periodChoice || 'LAST_7_DAYS'
+      const current = resolveTimePeriod(next, periodAnchor).current
+      setPeriodChoice(next)
       setFromDate(current.from); setToDate(current.to); return
     }
-    if (periodChoice === 'ALL') {
-      setFromDate(dateExtent.min)
-      setToDate(dateExtent.max)
-      return
-    }
-    if (!periodChoice) {
-      setPeriodChoice('ALL')
-      setFromDate(dateExtent.min)
-      setToDate(dateExtent.max)
-      return
-    }
     const recommended = recommendTimePeriod(dateExtent.min, dateExtent.max)
-    const next = comparisonPeriods.some(option => option.id === periodChoice)
-      ? periodChoice as TimePeriodPreset
+    const selected = periodChoice || 'LAST_7_DAYS'
+    const next = comparisonPeriods.some(option => option.id === selected)
+      ? selected
       : comparisonPeriods.find(option => option.id === recommended)?.id ?? comparisonPeriods.at(-1)?.id
     if (next && periodAnchor) {
       const current = resolveTimePeriod(next, periodAnchor).current
@@ -337,10 +329,7 @@ export function App() {
   function applyPeriod(next: PeriodChoice) {
     setFilterUpdatePending(true)
     setPeriodChoice(next)
-    if (next === 'ALL' && dateExtent.min && dateExtent.max) {
-      setFromDate(dateExtent.min)
-      setToDate(dateExtent.max)
-    } else if (next !== 'CUSTOM' && next !== 'ALL' && periodAnchor) {
+    if (next !== 'CUSTOM' && periodAnchor) {
       const current = resolveTimePeriod(next, periodAnchor).current
       setFromDate(current.from)
       setToDate(current.to)
@@ -363,8 +352,8 @@ export function App() {
   const productProfitability = useMemo(() => appliedCostDraft ? previewProductProfitability(savedProductProfitability, filteredEvents, analyticsCosts, missingCostPolicy, appliedCostDraft.sku, skuNormalizer) : savedProductProfitability, [savedProductProfitability, filteredEvents, analyticsCosts, missingCostPolicy, appliedCostDraft, skuNormalizer])
   const comparisonProductProfitability = useMemo(() => summarizeProductProfitability(homeMetric ? (dateExtent.min && dateExtent.max ? selectOrderCohort(orderHistory, { from:dateExtent.min, to:dateExtent.max }, 'ALL_RECORDED').events : periodScopeEvents) : [], analyticsCosts, missingCostPolicy, skuNormalizer), [periodScopeEvents, orderHistory, analyticsCosts, missingCostPolicy, skuNormalizer, homeMetric, dateExtent.min, dateExtent.max])
   const previousRange = useMemo(() => {
-    if ((periodChoice === 'CUSTOM' || periodChoice === 'ALL') && fromDate && toDate) return previousEqualRange({ from: fromDate, to: toDate })
-    return periodChoice && periodChoice !== 'CUSTOM' && periodChoice !== 'ALL' && periodAnchor ? resolveTimePeriod(periodChoice, periodAnchor).previous : undefined
+    if (periodChoice === 'CUSTOM' && fromDate && toDate) return previousEqualRange({ from: fromDate, to: toDate })
+    return periodChoice && periodChoice !== 'CUSTOM' && periodAnchor ? resolveTimePeriod(periodChoice, periodAnchor).previous : undefined
   }, [periodChoice, fromDate, toDate, periodAnchor])
   const previousEvents = useMemo(() => {
     if (!previousRange) return []
@@ -382,7 +371,7 @@ export function App() {
   const previousProductProfitability = useMemo(() => summarizeProductProfitability(homeMetric ? previousEvents : [], analyticsCosts, missingCostPolicy, skuNormalizer), [previousEvents, analyticsCosts, missingCostPolicy, skuNormalizer, homeMetric])
   const previousOrders = useMemo(() => summarizeOrders(feeAuditOpen ? previousEvents : [], analyticsCosts, missingCostPolicy, skuNormalizer), [previousEvents, analyticsCosts, missingCostPolicy, skuNormalizer, feeAuditOpen])
   const feeAudit = useMemo(() => buildFeeAudit(orders, previousOrders), [orders, previousOrders])
-  const customComparisonRange = useMemo(() => (periodChoice === 'CUSTOM' || periodChoice === 'ALL') && fromDate && toDate ? { current: { from: fromDate, to: toDate }, previous: previousEqualRange({ from: fromDate, to: toDate }) } : undefined, [periodChoice, fromDate, toDate])
+  const customComparisonRange = useMemo(() => periodChoice === 'CUSTOM' && fromDate && toDate ? { current: { from: fromDate, to: toDate }, previous: previousEqualRange({ from: fromDate, to: toDate }) } : undefined, [periodChoice, fromDate, toDate])
   const homeMetricResult = useMemo(() => homeMetric ? buildMetricSkuDrilldown(homeMetric, productProfitability, filteredEvents, comparisonProductProfitability, customComparisonRange) : null, [homeMetric, productProfitability, filteredEvents, comparisonProductProfitability, customComparisonRange])
   const pulseSourceOrders = useMemo(() => {
     // Preserve Array.find's first-match semantics without rescanning the entire
@@ -808,7 +797,7 @@ export function App() {
     <><PullToRefresh enabled={automaticEnabled&&Boolean(automaticDelivery.status?.configured)} error={automaticDelivery.error || hostedState.error || automaticDelivery.status?.error || undefined} onRefresh={(onProgress, signal) => requestReportRefresh({from:requestedFromDate||getIndiaToday(),to:requestedToDate||getIndiaToday()},false,onProgress,signal)}/><ReviewProvider account={automaticEnabled&&currentImportId?.startsWith('api:')?currentImportId.slice(4):null} orders={sourceOrders??[]} events={allEvents} freshOrdersAt={automaticDelivery.status?.ordersCheckedAt??null}><OrderActivityContext.Provider value={(!productSelection || productSelection.scope === 'CURRENT') ? cohortFinancials?.orders ?? [] : []}><ProductCostEditorContext.Provider value={{ costs, normalizeSku: skuNormalizer, pending: costDraft !== appliedCostDraft, manageCosts: () => navigateWorkspace('Costs'), preview: setCostDraft, cancelPreview: cancelCostPreview, save: record => { const next = setProductCost(costs, record, skuNormalizer); updateCosts(next); setCostDraft(null) } }}><AdvertisingRecoveryContext.Provider value={{ shared: sharedAdvertisingDates, financial: { from: dateExtent.min ?? '', to: dateExtent.max ?? '' }, onUseDates: viewSponsoredProducts, onOpenReports: () => navigateWorkspace('Reports') }}><AppShell preferences={preferences} onPreferencesChange={updatePreferences} syncStatus={<button type="button" className="text-btn" onClick={() => {
         navigateWorkspace('Data & Settings')
         setFocusSyncStatus(true)
-      }}>{automaticDelivery.error || automaticDelivery.status?.error ? 'Sync needs attention' : automaticEnabled ? 'Amazon sync' : 'Manual reports'}</button>} search={dataset ? <ReportSearch key={currentImportId ?? fileName} productScopeLabel={periodChoice === 'ALL' ? 'all report dates' : `selected dates: ${advertisingDateRange(fromDate, toDate)}`} documents={searchDocuments} onSelect={result => result.kind === 'PRODUCT' && result.sku ? openSearchProduct(result.sku) : setSearchDetail(result)} /> : null} active={productSelection ? 'Products' : active} mobileNavOpen={mobileNav} reportName={fileName} reportLoaded={Boolean(effectiveDataset)} onToggleMobileNav={() => setMobileNav((value) => !value)} onNavigate={navigateWorkspace}><Suspense fallback={<p className="workspace-loading" role="status">Opening workspace…</p>}>
+      }}>{automaticDelivery.error || automaticDelivery.status?.error ? 'Sync needs attention' : automaticEnabled ? 'Amazon sync' : 'Manual reports'}</button>} search={dataset ? <ReportSearch key={currentImportId ?? fileName} productScopeLabel={`selected dates: ${advertisingDateRange(fromDate, toDate)}`} documents={searchDocuments} onSelect={result => result.kind === 'PRODUCT' && result.sku ? openSearchProduct(result.sku) : setSearchDetail(result)} /> : null} active={productSelection ? 'Products' : active} mobileNavOpen={mobileNav} reportName={fileName} reportLoaded={Boolean(effectiveDataset)} onToggleMobileNav={() => setMobileNav((value) => !value)} onNavigate={navigateWorkspace}><Suspense fallback={<p className="workspace-loading" role="status">Opening workspace…</p>}>
 
 
       {selectedProduct && productSelection ? <ProductPage returnDetails={productReturnSummary} inspectionError={inspections.error} account={isApiData ? currentImportId!.slice(4) : null} productAsins={selectedProductAsins} isFba={fbaSkus?.has(selectedProduct.sku)} onViewAdvertising={() => {setAdvertisingAlertRange(null);setAdvertisingProductRequest(productSelection.sku); clearProductPage(); setActive('Advertising')}} comparisonAsOf={comparisonAsOf} onViewInventory={() => {setInventoryRequest({sku:productSelection.sku});clearProductPage();setActive('Products')}} comparisonCoverage={productComparisonCoverage} comparisonRange={productSelection.scope === 'CURRENT' ? productComparisonRange : undefined} previousProduct={productSelection.scope === 'CURRENT' ? previousPerformanceProducts.find(product => product.sku === productSelection.sku) : undefined} key={`${productSelection.scope}:${productSelection.sku}`} product={selectedProduct} backLabel={active === 'Home' ? 'Dashboard' : active === 'Data & Settings' ? 'Settings' : active === 'Costs' ? 'Product costs' : active} advertisingProduct={selectedAdProduct} sponsored={reportAdvertising} title={searchDocuments.find(document => document.kind === 'PRODUCT' && document.sku === selectedProduct.sku)?.label} basis={productSelection.scope === 'REPORT' ? 'All report dates · Transactions by posting date' : `${advertisingDateRange(fromDate, toDate)} · ${productSelection.scope === 'POSTED' ? 'Transactions by posting date' : 'Orders by purchase date'}`} formatMoney={money} onBack={closeProductPage} /> : null}
@@ -825,9 +814,9 @@ export function App() {
       {active !== 'Tools' && active !== 'Reports'  && active !== 'Data & Settings' && active !== 'Costs' && active !== 'Advertising' && dataset ? <GlobalFilters source={dataset.source} fulfillmentTypes={fulfillmentTypes} fulfillmentType={requestedFulfillmentFilter} fromDate={requestedFromDate} toDate={requestedToDate} minDate={automaticEnabled && currentImportId?.startsWith('api:') ? undefined : dateExtent.min} maxDate={automaticEnabled && currentImportId?.startsWith('api:') ? getIndiaToday() : dateExtent.max} period={periodChoice} periods={comparisonPeriods} onFulfillmentTypeChange={value => { setFilterUpdatePending(true); setFulfillmentFilter(value) }} onFromDateChange={value => { setFilterUpdatePending(true); if (automaticEnabled && currentImportId?.startsWith('api:')) setPeriodChoice('CUSTOM'); setFromDate(value) }} onToDateChange={value => { setFilterUpdatePending(true); if (automaticEnabled && currentImportId?.startsWith('api:')) setPeriodChoice('CUSTOM'); setToDate(value) }} onPeriodChange={applyPeriod} onApplySaved={view => {
         setFulfillmentFilter(view.fulfillment)
         setAdvertisingDateUndo(null)
-        applyPeriod(view.period)
+        applyPeriod(view.period === 'ALL' ? 'LAST_7_DAYS' : view.period)
         if (view.period === 'CUSTOM') { setFromDate(view.from); setToDate(view.to) }
-      }} onClear={() => { setFilterUpdatePending(true); setFulfillmentFilter(''); setPeriodChoice('ALL'); setFromDate(dateExtent.min ?? ''); setToDate(dateExtent.max ?? ''); setAdvertisingDateUndo(null) }} /> : null}
+      }} onClear={() => { setFulfillmentFilter(''); applyPeriod('LAST_7_DAYS'); setAdvertisingDateUndo(null) }} /> : null}
       {active === 'Data & Settings' ? <AdsConnectionPanel connection={adsConnection} /> : null}
       {active === 'Tools' ? <ToolsPage /> : active === 'Costs' ? <><PageHeader eyebrow="Workspace" title="Product costs" description="Set unit costs once and reuse them across reports." /><CostMaster events={allEvents} costs={costs} onSave={updateCosts} missingCostPolicy={missingCostPolicy} onMissingCostPolicyChange={updateMissingCostPolicy} normalizeSku={skuNormalizer} /></> : active === 'Advertising' ? <AdvertisingWorkspace key={`${currentImportId}:${sponsoredReport?.id}:${advertisingProductRequest ?? 'account'}`} report={sponsoredReport} events={allEvents} costs={analyticsCosts} policy={missingCostPolicy} normalizeSku={skuNormalizer} financialCoverage={isApiData ? automaticDelivery.status?.purchaseCoverage ?? [] : undefined} sourceOrders={pulseSourceOrders} includeCustomerTax={preferences.includeCustomerTax} estimateMissingPrices={preferences.estimateMissingPrices} financialFrom={dateExtent.min ?? null} financialTo={dateExtent.max ?? null} financialCompatible={dataset?.source === 'amazon'} financialIdentity={currentImportId} from={advertisingAlertRange?.from ?? fromDate} to={advertisingAlertRange?.to ?? toDate} productImages={advertisingProductImages} productNames={advertisingProductNames} connection={adsConnection} initialProduct={advertisingProductRequest} onOpenSettings={() => navigateWorkspace('Data & Settings')} onOpenFinancialProduct={openSearchProduct} formatMoney={advertisingMoney} /> : active === 'Products' ? <ProductsWorkspace inventoryTarget={inventoryRequest} initialInventory={Boolean(inventoryRequest)} account={automaticEnabled && currentImportId?.startsWith('api:') ? currentImportId.slice(4) : null} orders={sourceOrders} coverage={automaticDelivery.status?.purchaseCoverage} today={getIndiaToday()} productTitles={inventoryMetadata.titles} productImages={inventoryMetadata.images} onRefresh={() => requestReportRefresh({from:fromDate||getIndiaToday(),to:toDate||getIndiaToday()})} refreshing={automaticDelivery.status?.state==='syncing'||hostedState.busy}>{dataset ? <><PageHeader eyebrow="Analytics" title="Products" description="Compare performance, find the product, and manage its costs in one place." /><ProductPerformanceList fbaSkus={fbaSkus} full comparisonAsOf={comparisonAsOf} onRequestHistory={automaticEnabled && currentImportId?.startsWith('api:') && productComparisonRange ? () => requestReportRefresh({ from: productComparisonRange.from, to: toDate },true) : undefined} historyBusy={automaticDelivery.status?.state === 'syncing' || hostedState.busy} previousProducts={previousPerformanceProducts} comparisonRange={productComparisonRange} comparisonCoverage={productComparisonCoverage} rows={sellerProducts} mode={sponsoredAttribution.status === 'AVAILABLE' ? 'ADVERTISING' : 'FINANCIAL'} basis={sponsoredAttribution.status === 'AVAILABLE' ? 'Orders by purchase date · ads by report date' : 'Orders by purchase date'} dateLabel={advertisingDateRange(fromDate, toDate)} formatMoney={advertisingMoney} onSelect={openSellerProduct} /></> : <ReportRequired area="Products" onOpenReports={() => setActive('Reports')}>Upload a sales report to understand the profit, costs, fees, and returns for each product.</ReportRequired>}</ProductsWorkspace> : active === 'Returns' ? dataset ? <ReturnAnalysis inspections={inspections.records} inspectionError={inspections.error} onSaveInspection={inspections.save} summary={returnSummary} formatMoney={money} onSelectSku={openOrders} fileName={fileName} products={sellerProducts} account={automaticEnabled && currentImportId?.startsWith('api:') ? currentImportId.slice(4) : null} costs={analyticsCosts} /> : <ReportRequired area="Returns" onOpenReports={() => setActive('Reports')}>Upload a report to separate RTO from customer returns and find products or locations with return problems.</ReportRequired> : active === 'Reports' ? <ReportsPage dataset={effectiveDataset} rawDataset={rawDataset} importing={importing} importError={importError} fileName={fileName} imports={imports} currentImportId={currentImportId} leftId={comparisonLeftId} rightId={comparisonRightId} comparison={importComparison} qualityCenter={qualityCenter} cohort={orderCohort} reportMinDate={dateExtent.min} reportMaxDate={dateExtent.max} formatMoney={money} classificationRules={classificationRules} sponsoredAttribution={sponsoredAttribution} sponsoredReport={sponsoredReport} sponsoredImporting={sponsoredImporting} sponsoredError={sponsoredError} onViewSponsored={viewSponsoredProducts} onSponsoredFile={onSponsoredFile} onFile={onFile} onLeftChange={setComparisonLeftId} onRightChange={setComparisonRightId} onOpen={openImport} onSaveClassificationRule={saveRule} onDeleteClassificationRule={deleteRule} onQualityAction={handleQualityAction} onExportAudit={effectiveDataset ? exportAuditWorkbook : undefined} /> : active === 'Data & Settings' ? <DataSettingsPage preferences={preferences} onPreferencesChange={patch=>{updatePreferences(patch);if(patch.defaultPeriod)applyPeriod(patch.defaultPeriod)}} reviewRunDate={reviewRunFocus} focusSyncStatus={focusSyncStatus} coverage={orderCohort ? <OrderCohortSummary cohort={orderCohort} salePeriodView postedCount={postedRecordCount} syncing={hostedDelivery ? hostedState.busy : automaticDelivery.status?.state === 'syncing'} onReview={() => setCohortSnapshotOpen(true)} /> : null} costs={costs} missingCostPolicy={missingCostPolicy} importCount={imports.length} ruleCount={classificationRules.length} onMissingCostPolicyChange={updateMissingCostPolicy} onExportBackup={() => downloadBackup({ imports, costs, classificationRules })} onRestoreBackup={importBackup} /> : <>
           <PageHeader eyebrow="Business overview" title="Business overview" description="Sales, profit and product performance for your selected period." action={<>
@@ -904,13 +893,12 @@ export function App() {
           </details>
 
           <details className="seller-disclosure"><summary>Where the money went</summary><ProfitBridge format={money} profit={profitAfterAds} items={[
-            { label: 'Gross sales', value: summary.grossSales, kind: 'income' },
+            { label: `Gross sales (net tax ${money(summary.taxNet)})`, value: summary.grossSales, kind: 'income' },
             { label: 'Product refunds', value: -summary.refundValue, kind: 'cost' },
             { label: 'Marketplace charges', value: -summary.marketplaceCharges, kind: 'cost' },
             { label: 'Net Easy Ship fee', value: -summary.netEasyShipFee, kind: 'cost' },
             { label: 'Advertising', value: -summary.adsSpend, kind: 'cost' },
             { label: 'Reimbursements', value: summary.reimbursements, kind: 'income' },
-            { label: 'Tax included', value: summary.taxNet, kind: 'adjustment' },
             { label: 'Other operating adjustments', value: otherOperating, kind: 'adjustment' },
             { label: 'Net COGS', value: -costStatus.netCogs, kind: 'cost' },
           ]} /></details>

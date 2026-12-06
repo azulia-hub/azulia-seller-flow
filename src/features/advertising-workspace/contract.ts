@@ -158,8 +158,7 @@ export interface AdvertisingWorkspaceViewProps {
   readonly onQueryChange: (patch: Partial<AdvertisingViewQuery>) => void
   readonly onOpenEntity: (entity: AdvertisingEntity) => void
   readonly onCloseDetail: () => void
-  readonly termRange?: AdvertisingDateRange
-  readonly onTermRangeChange?: (range: AdvertisingDateRange) => void
+  readonly requestedRange: AdvertisingDateRange
   readonly onCloseSearchTerm?: () => void
   readonly onRefresh: () => void
   readonly onOpenSettings: () => void

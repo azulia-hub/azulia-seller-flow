@@ -545,6 +545,7 @@ The earlier referenced-GST allocation item is superseded by ADR-049.
 ### Local seller tools (ADR-064)
 
 - [x] In-app label PDF preview with sheet navigation and zoom.
+- [x] One label per 4 × 6 inch PDF page for thermal printers.
 - [x] Adjustable four-up label scale and millimetre offsets for varying pre-cut A4 sticker sheets.
 - [x] Report-independent Tools destination with Amazon PDF Cutter, desktop/mobile navigation and ordered multi-file selection.
 - [x] Browser worker rewrite of the Python cutter: original barcode pixels, four-up A4, complete product names, ordered quantities and merged product rows.

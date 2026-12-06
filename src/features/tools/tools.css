@@ -46,6 +46,7 @@
 
 .pdf-placement-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 12px; }
 .pdf-placement-fields label { display: grid; gap: 5px; }
+.pdf-paper-choice { margin-top: 20px; max-width: 320px; }
 .pdf-placement-fields input { width: 100%; min-width: 0; }
 
 .pdf-sheet-preview { margin: 16px 0; }

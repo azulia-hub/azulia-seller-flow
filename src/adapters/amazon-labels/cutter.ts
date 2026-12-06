@@ -1,7 +1,7 @@
 import { extractLabels, type ShippingLabel } from './extract'
 import { groupProducts, LabelLayoutError } from './products'
 import { packingCsv, renderLabels, renderPackingList } from './render'
-import type { CutterInput, CutterOptions, CutterFonts, CutterResult } from './types'
+import { labelPapers, type CutterInput, type CutterOptions, type CutterFonts, type CutterResult } from './types'
 
 export async function cutShippingLabels(inputs: CutterInput[], options: CutterOptions, fonts: CutterFonts, progress: (message: string) => void = () => {}): Promise<CutterResult> {
   if (!inputs.length) throw new LabelLayoutError('Choose at least one original Amazon PDF.')
@@ -27,9 +27,10 @@ export async function cutShippingLabels(inputs: CutterInput[], options: CutterOp
         sources.push({ name: input.name, labels: batch.length })
       } catch (error) { throw new LabelLayoutError(`${input.name}: ${error instanceof Error ? error.message : String(error)}\nNo output was created. Review this file first.`) }
     }
-    progress('Arranging labels on A4 sheets…')
+    const paper = options.paper ?? 'A4', layout = labelPapers[paper]
+    progress(`Arranging labels on ${layout.label} sheets…`)
     const products = groupProducts(labels), units = products.reduce((sum, p) => sum + p.quantity, 0)
-    const result: CutterResult = { pdf: renderLabels(labels, fonts, options.placement), labels: labels.length, units, pages: Math.ceil(labels.length / 4), sources, products }
+    const result: CutterResult = { pdf: renderLabels(labels, fonts, layout, options.placement), labels: labels.length, units, pages: Math.ceil(labels.length / layout.labelsPerPage), paper, sources, products }
     if (options.packingList) {
       progress('Creating packing list…')
       result.packingPdf = renderPackingList(products, labels.length, units, inputs.length, fonts)

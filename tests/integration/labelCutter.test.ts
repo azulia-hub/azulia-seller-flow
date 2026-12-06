@@ -78,6 +78,33 @@ describe('browser shipping label cutter', () => {
       packingList: false, placement: { scalePercent: 92, rightMm: 10, downMm: 0 },
     }, fonts)).rejects.toThrow(/outside its quarter/)
   })
+  it('prints one complete label on each 4 × 6 inch page', async () => {
+    const source = input()
+    const result = await cutShippingLabels([source], { packingList: false, paper: '4x6' }, fonts)
+    expect(result).toMatchObject({ paper: '4x6', labels: 2, pages: 2, units: 8 })
+    const doc = new pdf.PDFDocument(result.pdf)
+    const originals = extractLabels(source)
+    try {
+      expect(doc.countPages()).toBe(2)
+      originals.forEach((label, index) => {
+        const page = doc.loadPage(index), text = page.toStructuredText('preserve-images')
+        const original = label.image.toPixmap()
+        try {
+          expect(page.getBounds()).toEqual([0, 0, 288, 432])
+          expect(text.asText().match(/TOTAL QTY: 4/g)).toHaveLength(1)
+          expect(text.asText()).toContain('[1x] Widget A (Pack of 2) [3x] Widget C')
+          const images: string[] = []
+          text.walk({ onImageBlock(_rect, _matrix, image) {
+            const pixels = image.toPixmap()
+            try { images.push(createHash('sha256').update(pixels.getPixels()).digest('hex')) }
+            finally { pixels.destroy(); image.destroy() }
+          } })
+          const hash = createHash('sha256').update(original.getPixels()).digest('hex')
+          expect(images).toEqual([hash, hash])
+        } finally { original.destroy(); text.destroy(); page.destroy() }
+      })
+    } finally { originals.forEach(label => label.image.destroy()); doc.destroy() }
+  })
   it('renders each prepared PDF sheet for preview without changing the download', async () => {
     const sources = [10, 20, 30].map(labelId => ({ ...input({ labelId }), name: `source-${labelId}.pdf` }))
     const result = await cutShippingLabels(sources, {

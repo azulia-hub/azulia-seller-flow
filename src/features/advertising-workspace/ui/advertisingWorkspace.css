@@ -1238,12 +1238,12 @@ html[data-theme='dark'] .adsw-badge-status.is-paused {
   overscroll-behavior: contain;
 }
 
-.adsw-term-dates {
+.adsw-detail-dates {
   flex-wrap: wrap;
   align-items: flex-end;
 }
 
-.adsw-term-dates label {
+.adsw-detail-dates label {
   display: grid;
   gap: 4px;
   font-size: 12px;
@@ -1261,3 +1261,5 @@ html[data-theme='dark'] .adsw-badge-status.is-paused {
   border-radius: 6px;
   color: var(--accent);
 }
+
+.adsw-detail-content:not([hidden]) { display: contents; }
