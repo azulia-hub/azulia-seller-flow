@@ -1,3 +1,5 @@
+import { createAdvertisingFinancialContext } from './financialContext'
+import type { CanonicalFinancialEvent } from '../../core/data/types'
 import { describe, expect, it } from 'vitest'
 import { sponsoredWorkspaceSource } from '../../adapters/amazon-ads/workspaceSource'
 import type { SponsoredProductRow, SponsoredProductsReport } from '../../core/advertising/types'
@@ -11,6 +13,31 @@ const query: AdvertisingViewQuery = { view: 'overview', from: '2026-11-01', to: 
 const fixture = (): BuildAdvertisingWorkspaceInput => ({ source: sponsoredWorkspaceSource(report), query, advertiser: 'Seller', asOf: '2026-11-19T12:00:00Z', groups: [], selectedEntity: null, refreshing: false, error: null,
   financial: { completeCoverage: true, compatibleTaxBasis: true, products: [{ productId: 'white', totalProductSales: 8000, contributionBeforeReportedAds: 1500, completeCosts: true }, { productId: 'walnut', totalProductSales: 4000, contributionBeforeReportedAds: 500, completeCosts: true }] } })
 describe('advertising workspace model orchestration', () => {
+  it('uses recorded sales before GST for account and product TACOS regardless of the sales display setting', () => {
+    const base: CanonicalFinancialEvent = { source: 'synthetic', sourceDatasetId: 'test', sourceRow: 1,
+      id: 'sale', date: '2026-11-10', orderId: 'sale', sku: 'white', quantity: 1, amountClass: 'OPERATING',
+      event: 'SALE', amountType: 'PRODUCT_REVENUE', amount: 5000, state: null, city: null, status: null,
+      rawType: 'Order', rawDescription: null, classified: true, raw: {} }
+    for (const includeCustomerTax of [true, false]) {
+      const input = fixture()
+      const evaluate = createAdvertisingFinancialContext({
+        events: [base, { ...base, id: 'customer-tax', event: 'TAX', sku: null, amountType: 'TAX', amount: 900 }],
+        costs: [{ sku: 'white', unitCost: 1000, updatedAt: '' }], policy: 'BLOCK',
+        sourceOrders: [{ orderId: 'pending', purchaseDate: '2026-11-10', sku: 'white', status: 'Pending', orderValue: 1180 }],
+        includeCustomerTax, uploadedFrom: query.from, uploadedTo: query.to, compatible: true,
+      }, input.asOf)
+      const financial = evaluate(query)
+      const account = buildAdvertisingWorkspaceModel({ ...input, financial })
+      expect(account.summary.find(metric => metric.id === 'totalProductSales')?.value).toBe(includeCustomerTax ? 7080 : 6180)
+      expect(account.summary.find(metric => metric.id === 'tacos')).toMatchObject({ value: 20, definition: expect.stringContaining('₹5,000.00') })
+      expect(account.summary.find(metric => metric.id === 'acos')?.value).toBeCloseTo(1000 / 6000 * 100)
+      expect(account.notices.join(' ')).toContain('₹1,180.00')
+      const product = buildAdvertisingWorkspaceModel({ ...input, financial, selectedEntity: { kind: 'PRODUCT', id: 'white' },
+        query: { ...query, scope: { kind: 'PRODUCT', productId: 'white' } } })
+      expect(product.summary.find(metric => metric.id === 'tacos')?.value).toBe(18)
+      expect(product.detail?.metrics.tacos).toBe(18)
+    }
+  })
   it('keeps supplemental spend separate and labels product search-term evidence as shared', () => {
     const source = supplementalWorkspaceSource(replaceSupplementalWindow(null, { from: query.from, to: query.to }, [{ date: '2026-11-10', campaignId: 'c1', adGroupId: 'g1', keywordId: 'k', keyword: 'desk', matchType: 'BROAD', searchTerm: 'small desk', impressions: 50, clicks: 5, cost: 700, sales7d: 1000, attributedSalesSameSku7d: 800, salesOtherSku7d: 200, purchases7d: 2, unitsSoldClicks7d: 2 }], '123', 'searchTerm', report.importedAt))
     const model = buildAdvertisingWorkspaceModel({ ...fixture(), supplemental: { searchTerm: source }, selectedEntity: { kind: 'PRODUCT', id: 'white' } })

@@ -1,3 +1,4 @@
+import { formatInr } from '../../adapters/formatting/currency'
 import { selectSearchTermRows } from '../../features/advertising-workspace/searchTermRows'
 import { sortPerformanceRows } from '../../features/advertising-workspace/sortPerformanceRows'
 import { getIndiaToday } from '../../core/sync/planner'
@@ -10,6 +11,7 @@ import { searchTermDimensions, searchTermRow, supplementalModel, type WorkspaceS
 export interface WorkspaceFinancialContext {
   readonly products: readonly AdvertisingFinancialProduct[]
   readonly accountSales?: number
+  readonly recordedSalesExcludingTax?: { readonly account: number; readonly byProduct: ReadonlyMap<string, number> }
   readonly knownProductIds?: ReadonlySet<string>
   readonly awaitingFinancialProductIds?: ReadonlySet<string>
   readonly pendingSales?: readonly { productIds: readonly string[]; amount: number }[]
@@ -38,7 +40,7 @@ function priorRange(query: AdvertisingViewQuery) {
   const days = Math.round((Date.parse(query.to) - Date.parse(query.from)) / 86400000) + 1
   return { from: new Date(Date.parse(query.from) - days * 86400000).toISOString().slice(0, 10), to: new Date(Date.parse(query.from) - 86400000).toISOString().slice(0, 10) }
 }
-function summary(metrics: AdvertisingMetrics, changes: ReturnType<typeof compareAdvertisingMetrics>, financialReason: string, adsCovered = true, contributionReason = 'Complete product costs are required.'): AdvertisingSummaryMetric[] {
+function summary(metrics: AdvertisingMetrics, changes: ReturnType<typeof compareAdvertisingMetrics>, financialReason: string, adsCovered = true, contributionReason = 'Complete product costs are required.', tacosSales?: number): AdvertisingSummaryMetric[] {
   const definitions = {
     spend: ['Ad spend', 'MONEY', 'Reported Sponsored Products spend before GST. Campaign, product and search-term reports are alternative breakdowns, not extra spend.'],
     attributedSales: ['Sales credited to ads', 'MONEY', 'Total sales credited within seven days of an ad click, including other-product purchases. Not added to financial sales.'],
@@ -46,8 +48,8 @@ function summary(metrics: AdvertisingMetrics, changes: ReturnType<typeof compare
     profitAfterAds: ['Combined profit after ads', 'MONEY', 'Selected product contribution after refunds, recorded marketplace, Easy Ship, fulfillment and return charges, net product cost and reported Sponsored Products spend. Includes recorded reversals and reimbursements. Excludes advertising GST and shared account expenses.'],
     acos: ['ACOS', 'PERCENT', 'Reported spend divided by ad-attributed sales, multiplied by 100.'],
     roas: ['ROAS', 'MULTIPLIER', 'Ad-attributed sales divided by reported spend.'],
-    tacos: ['TACOS · SP only', 'PERCENT', 'Reported Sponsored Products spend before GST divided by sales by order date for the selected scope.'],
-    breakEvenTacos: ['Break-even TACOS', 'PERCENT', 'Available pre-ad contribution for the selected scope divided by sales by order date. A zero ceiling means the scope has no positive contribution to cover ads.'],
+    tacos: ['TACOS · excl. GST', 'PERCENT', 'Sponsored Products spend before GST divided by recorded sales before GST, by order date. Pending orders lack a verified tax split and are excluded.'],
+    breakEvenTacos: ['Break-even TACOS', 'PERCENT', 'Available pre-ad contribution for the selected scope divided by recorded sales before GST. A zero ceiling means the scope has no positive contribution to cover ads.'],
     breakEvenAcos: ['Break-even ACOS', 'PERCENT', 'Available pre-ad contribution for the selected scope divided by seven-day ad-attributed sales, including cross-sales. This is a period estimate at observed sales, and excludes advertising GST and shared expenses.'],
     adSpendHeadroom: ['Ad spend headroom', 'MONEY', 'Break-even ad spend ceiling minus reported spend. A negative amount shows how far spending exceeded the ceiling. The ceiling is zero when pre-ad contribution is zero or negative.'],
     profitAfterAdsMargin: ['Profit after ads margin', 'PERCENT', 'Combined profit after ads divided by sales by order date.'],
@@ -62,11 +64,13 @@ function summary(metrics: AdvertisingMetrics, changes: ReturnType<typeof compare
     if (!adsCovered) return 'Advertising coverage is incomplete for this selection.'
     if (id === 'breakEvenAcos' && (metrics.attributedSales ?? 0) <= 0) return 'No positive ad-attributed sales.'
     if ((id === 'tacos' || id === 'breakEvenTacos' || id === 'profitAfterAdsMargin') && metrics.totalProductSales <= 0) return 'No positive sales by order date.'
+    if (id === 'tacos' && metrics.spend !== null) return 'No positive recorded sales before GST.'
     if (metrics.spend === null && id !== 'breakEvenAcos' && id !== 'breakEvenTacos') return 'Reported ad spend is unavailable.'
     return contributionReason
   }
   return (Object.keys(definitions) as (keyof typeof definitions)[]).map(id => ({
-    id, label: definitions[id][0], value: metrics[id], format: definitions[id][1], definition: definitions[id][2], change: changes[id] ?? null,
+    id, label: definitions[id][0], value: metrics[id], format: definitions[id][1], definition: id === 'tacos' && metrics.tacos !== null && tacosSales !== undefined
+      ? `${definitions[id][2]} Recorded sales before GST used here: ${formatInr(tacosSales)}.` : definitions[id][2], change: changes[id] ?? null,
     ...(metrics[id] === null ? { unavailableReason: unavailableReason(id) } : {}),
   }))
 }
@@ -108,6 +112,12 @@ export function buildAdvertisingWorkspaceModel(input: BuildAdvertisingWorkspaceI
       contribution: contribution || undefined,
     }
   }
+  const tacosSalesFor = (ids: readonly string[] | null, context = input.financial) => {
+    const taxFree = context?.recordedSalesExcludingTax
+    if (!taxFree) return undefined
+    const sales = ids ? [...new Set(ids)].reduce((sum, id) => sum + (taxFree.byProduct.get(id) ?? 0), 0) : taxFree.account
+    return Math.round((sales + Number.EPSILON) * 100) / 100
+  }
   const finance = (metrics: AdvertisingMetrics, ids: readonly string[] | null, context = input.financial, adsCovered = fullCoverage) => {
     if (!context?.compatibleTaxBasis || !context.completeCoverage || query.campaignId) return metrics
     const members = ids ? new Set(ids) : null
@@ -125,10 +135,20 @@ export function buildAdvertisingWorkspaceModel(input: BuildAdvertisingWorkspaceI
     const totalProductSales = Math.round((sales + Number.EPSILON) * 100) / 100
     const result = joinAdvertisingFinancials(metrics, selectedProducts, {
       compatible: adsCovered, completeCoverage: true, expectedProductIds: ids ?? undefined, totalSalesOverride: totalProductSales,
+      tacosSalesOverride: tacosSalesFor(ids, context),
     })
     return source ? { ...result, totalProductSales } : result
   }
   const scopeIds = query.scope.kind === 'ACCOUNT' ? null : query.scope.kind === 'PRODUCT' ? [query.scope.productId] : [...new Set(query.scope.productIds)]
+  const pendingTacosNotice = (ids: readonly string[] | null) => {
+    if (!input.financial?.recordedSalesExcludingTax) return null
+    const members = ids ? new Set(ids) : null
+    const excluded = (input.financial.pendingSales ?? []).reduce((sum, order) =>
+      !members || order.productIds.some(id => members.has(id)) ? sum + order.amount : sum, 0)
+    return excluded > 0 ? `TACOS is provisional. Pending orders with ${formatInr(excluded)} in order value are excluded because their pre-GST sales are unavailable.` : null
+  }
+  const tacosNotice = query.campaignId ? null : pendingTacosNotice(scopeIds)
+  if (tacosNotice) notices.push(tacosNotice)
   const reasons = scopeReasons(scopeIds, query.campaignId)
   const metrics = finance(base.metrics, scopeIds)
   const noRecordedActivityNotice = (ids: readonly string[] | null) => {
@@ -179,7 +199,7 @@ export function buildAdvertisingWorkspaceModel(input: BuildAdvertisingWorkspaceI
     ? { ...summarizeAdvertisingPerformance(searchTerms.map(row => row.metrics), input.supplemental.searchTerm.dataset.moneyDecimals), filtered: Boolean(query.search.trim()) }
     : undefined
   const campaignReview = rankAdvertisingEfficiency(campaignRows.map(row => ({ id: row.entity.id, label: row.name, value: row.metrics.spend ?? 0, adSpend: row.metrics.spend ?? undefined, sales: row.metrics.attributedSales ?? undefined })))
-  const productReview = rankAdvertisingLosses(productRows.map(row => ({ id: row.entity.id, label: row.name, value: 0, adSpend: row.metrics.spend ?? undefined, sales: row.metrics.attributedSales ?? undefined, totalSales: row.metrics.totalProductSales ?? undefined, profitAfterAds: row.metrics.profitAfterAds })))
+  const productReview = rankAdvertisingLosses(productRows.map(row => ({ id: row.entity.id, label: row.name, value: 0, adSpend: row.metrics.spend ?? undefined, sales: row.metrics.attributedSales ?? undefined, totalSales: tacosSalesFor([row.entity.id]) ?? row.metrics.totalProductSales ?? undefined, profitAfterAds: row.metrics.profitAfterAds })))
   const findings: AdvertisingFinding[] = fullCoverage ? [
     ...productReview.rows.map(item => ({ id: `product:${item.id}`, title: item.label, explanation: item.reviewReason ?? 'Review supported product losses after ads.', entity: { kind: 'PRODUCT' as const, id: item.id }, severity: 'REVIEW' as const, evidence: ['Known negative product contribution with TACOS above 20%.', 'Uses existing cost coverage and before-GST advertising policy.'] })),
     ...campaignReview.rows.map(item => ({ id: `campaign:${item.id}`, title: item.label, explanation: item.reviewReason ?? 'Review campaign performance.', entity: { kind: 'CAMPAIGN' as const, id: item.id }, severity: 'REVIEW' as const, evidence: ['Compares reported campaign spend and attributed sales.', 'Review attribution lag and sample size before changing targeting.'] })),
@@ -192,6 +212,7 @@ export function buildAdvertisingWorkspaceModel(input: BuildAdvertisingWorkspaceI
     const detailQuery: AdvertisingQuery = entity.kind === 'CAMPAIGN' ? { ...detailBase, campaignId: entity.id } : { ...detailBase, scope: group ? { kind: 'GROUP', groupId: group.id, version: group.version, productIds: group.productIds } : { kind: 'PRODUCT', productId: entity.id } }
     const detailIds = detailQuery.scope.kind === 'ACCOUNT' ? null : detailQuery.scope.kind === 'PRODUCT' ? [detailQuery.scope.productId] : detailQuery.scope.productIds
     const detailNotice = detailQuery.campaignId ? null : noRecordedActivityNotice(detailIds)
+    const detailTacosNotice = detailQuery.campaignId ? null : pendingTacosNotice(detailIds)
     const detailReasons = scopeReasons(detailIds, detailQuery.campaignId)
     const detailMetrics = detailQuery.campaignId ? aggregateAdvertisingFacts(dataset, detailQuery).metrics : finance(aggregateAdvertisingFacts(dataset, detailQuery).metrics, detailIds)
     const detailSupplemental = supplementalModel(source, input.supplemental ?? {}, detailQuery)
@@ -199,10 +220,10 @@ export function buildAdvertisingWorkspaceModel(input: BuildAdvertisingWorkspaceI
     const detailProductRows: AdvertisingEntityRow[] = advertisingDimensions(dataset, detailQuery, 'productId').map(item => ({ entity: { kind: 'PRODUCT', id: item.id ?? 'unidentified-product' }, name: item.id ? productName(item.id) : 'Unidentified product', metrics: detailQuery.campaignId || item.id === null ? item.metrics : finance(item.metrics, [item.id]), change: null, status: null }))
     detail = { entity, searchTermMoneyDecimals: input.supplemental?.searchTerm?.dataset.moneyDecimals, title: group?.name || (entity.kind === 'CAMPAIGN' ? source?.campaigns.get(entity.id)?.name : productName(entity.id)) || entity.id,
       subtitle: group ? `${group.productIds.length} products · group version ${group.version}` : entity.kind === 'CAMPAIGN' ? 'Observed campaign performance; current state is not supplied by this report.' : 'Advertised-product performance and compatible financial context.',
-      summary: summary(detailMetrics, {}, detailReasons.sales, fullCoverage, detailReasons.contribution), metrics: detailMetrics,
+      summary: summary(detailMetrics, {}, detailReasons.sales, fullCoverage, detailReasons.contribution, tacosSalesFor(detailIds)), metrics: detailMetrics,
       campaigns: sortRows(detailCampaignRows, ''), products: sortRows(detailProductRows, ''), searchTerms: detailSupplemental.searchTerms, targets: detailSupplemental.targets, crossSales: detailSupplemental.crossSales,
       trend: advertisingDimensions(dataset, detailQuery, 'date').map(item => ({ date: item.id!, metrics: item.metrics })).sort((a, b) => a.date.localeCompare(b.date)),
-      notices: [...detailSupplemental.notices, ...(detailNotice ? [detailNotice] : []), 'Other-product sales alone do not establish parent membership. Cross-sales are already included in total attributed sales.', 'Current configured bids and status require authoritative metadata; actual CPC is not a bid.'],
+      notices: [...detailSupplemental.notices, ...(detailTacosNotice ? [detailTacosNotice] : []), ...(detailNotice ? [detailNotice] : []), 'Other-product sales alone do not establish parent membership. Cross-sales are already included in total attributed sales.', 'Current configured bids and status require authoritative metadata; actual CPC is not a bid.'],
       availableSections: [...(entity.kind === 'CAMPAIGN' ? ['summary', 'products'] as const : ['summary', 'campaigns'] as const), ...(input.supplemental?.searchTerm ? ['searchTerms'] as const : []), ...(input.supplemental?.targeting ? ['targets'] as const : []), ...(input.supplemental?.purchasedProduct ? ['crossSales'] as const : [])] }
   }
   const termSelection = input.searchTermSelection ?? (input.selectedEntity?.kind === 'SEARCH_TERM' ? { id: input.selectedEntity.id, range: query } : null)
@@ -245,7 +266,7 @@ export function buildAdvertisingWorkspaceModel(input: BuildAdvertisingWorkspaceI
     availableViews: [...views, ...(input.supplemental?.searchTerm ? [{ id: 'searchTerms' as const, label: 'Search terms' }] : [])], sourceState: input.error && !source ? 'ERROR' : !source ? input.refreshing ? 'LOADING' : 'EMPTY' : !fullCoverage || !closedPeriod ? 'PARTIAL' : dataset.facts.length ? 'READY' : 'EMPTY',
     error: input.error, refreshing: input.refreshing, lastUpdated: source?.observedAt ?? null, coveredFrom: source?.coveredFrom ?? null, coveredTo: source?.coveredTo ?? null,
     basisLabel: 'Sales by order date · SP spend before GST · 7-day click attribution', comparisonLabel: comparable ? `${previous.from} – ${previous.to}` : null,
-    notices, summary: summary(hasCoveredDates ? metrics : { ...metrics, spend: null, attributedSales: null, acos: null, roas: null, tacos: null }, changes, reasons.sales, fullCoverage, reasons.contribution), findings, trend,
+    notices, summary: summary(hasCoveredDates ? metrics : { ...metrics, spend: null, attributedSales: null, acos: null, roas: null, tacos: null }, changes, reasons.sales, fullCoverage, reasons.contribution, tacosSalesFor(scopeIds)), findings, trend,
     campaigns: query.view === 'campaigns' ? campaigns.slice(start, start + pageSize) : query.view === 'overview' ? campaigns.slice(0, 5) : [], products: query.view === 'products' ? products.slice(start, start + pageSize) : [],
     searchTerms: searchTerms.slice(start, start + pageSize), searchTermTotals, groups: input.groups, productChoices: [...choices].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)), totalRows, pageSize, detail, searchTermDetail: input.searchTermSelection ? searchTermDetail : null }
 }

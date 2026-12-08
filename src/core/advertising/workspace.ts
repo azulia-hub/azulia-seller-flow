@@ -148,7 +148,7 @@ export interface AdvertisingFinancialProduct {
 }
 /** Financial figures are supplied by the existing financial engine, never Ads attribution. */
 export function joinAdvertisingFinancials(metrics: AdvertisingMetrics, products: readonly AdvertisingFinancialProduct[], options: {
-  readonly compatible: boolean; readonly expectedProductIds?: readonly string[]; readonly completeCoverage: boolean; readonly totalSalesOverride?: number
+  readonly compatible: boolean; readonly expectedProductIds?: readonly string[]; readonly completeCoverage: boolean; readonly totalSalesOverride?: number; readonly tacosSalesOverride?: number
 }): AdvertisingMetrics {
   if (!options.compatible || !options.completeCoverage) return metrics
   const unique = new Map<string, AdvertisingFinancialProduct>()
@@ -158,14 +158,15 @@ export function joinAdvertisingFinancials(metrics: AdvertisingMetrics, products:
   }
   if (options.expectedProductIds?.some(id => !unique.has(id))) return metrics
   const sales = options.totalSalesOverride ?? [...unique.values()].reduce((sum, item) => sum + item.totalProductSales, 0)
+  const tacosSales = options.tacosSalesOverride ?? sales
   const completeCosts = [...unique.values()].every(item => item.completeCosts && item.contributionBeforeReportedAds !== null && Number.isFinite(item.contributionBeforeReportedAds))
   const contribution = completeCosts ? [...unique.values()].reduce((sum, item) => sum + item.contributionBeforeReportedAds!, 0) : null
   const breakEvenSpend = unique.size && contribution !== null ? Math.max(0, contribution) : null
   const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
   const profitAfterAds = contribution !== null && metrics.spend !== null ? roundMoney(contribution - metrics.spend) : null
   const adSpendHeadroom = breakEvenSpend !== null && metrics.spend !== null ? roundMoney(breakEvenSpend - metrics.spend) : null
-  return { ...metrics, totalProductSales: roundMoney(sales), tacos: divide(metrics.spend, sales, 100),
-    breakEvenTacos: divide(breakEvenSpend, sales, 100),
+  return { ...metrics, totalProductSales: roundMoney(sales), tacos: divide(metrics.spend, tacosSales, 100),
+    breakEvenTacos: divide(breakEvenSpend, tacosSales, 100),
     breakEvenAcos: divide(breakEvenSpend, metrics.attributedSales, 100),
     adSpendHeadroom, profitAfterAds, profitAfterAdsMargin: divide(profitAfterAds, sales, 100) }
 }

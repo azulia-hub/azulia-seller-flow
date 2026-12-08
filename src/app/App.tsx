@@ -447,7 +447,7 @@ export function App() {
   }, [filteredEvents, analyticsCosts, missingCostPolicy, skuNormalizer])
   const reimbursementSummary = useMemo(() => findReimbursementClaims(allEvents), [allEvents])
   const cashFlowForecast = useMemo(() => forecastCashSettlements(cashFlowModalOpen ? allEvents : []), [allEvents, cashFlowModalOpen])
-  const accountCharges = useMemo(() => listAccountCharges(filteredEvents), [filteredEvents])
+  const accountCharges = useMemo(() => listAccountCharges(orderCohort?.globalPostedEvents ?? []), [orderCohort])
   const advertisingEvents = filteredEvents
   const sharedAdvertisingDates = intersectAdvertisingRange(sponsoredReport, { from: dateExtent.min ?? '', to: dateExtent.max ?? '' })
   function viewSponsoredProducts() {
@@ -869,7 +869,17 @@ export function App() {
           </section>
           <section className="workspace-overview-grid"><LineChart data={trend} onSelectPoint={date => { setFilterUpdatePending(true); setFromDate(date); setToDate(date); setPeriodChoice('CUSTOM'); setHomeMetric('GROSS_SALES') }} /><FinancialSummary rows={business.financialRows} profit={costStatus.profitReady ? profitAfterAds : null} estimated={!costStatus.complete} formatMoney={money} /></section>
 
-          {orderCohort ? <LiveOrderList cohort={orderCohort} /> : null}
+          {orderCohort ? <LiveOrderList cohort={orderCohort} costs={analyticsCosts} policy={missingCostPolicy} normalizeSku={skuNormalizer} formatMoney={advertisingMoney} /> : null}
+          {accountCharges.length ? <details className="seller-disclosure">
+            <summary>Charges and adjustments without an order</summary>
+            <small className="seller-footnote">Included in business profit alongside order-level activity</small>
+            <div className="table-scroll"><table className="account-charge-table">
+              <thead><tr><th scope="col">Charge / adjustment</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead>
+              <tbody>{accountCharges.map((item, index) => <tr key={index}>
+                <td>{item.label}</td><td>{advertisingMoney(item.amount)}</td><td>{item.classified ? 'Included' : 'Needs review'}</td>
+              </tr>)}</tbody>
+            </table></div>
+          </details> : null}
           <button className="text-btn" onClick={() => navigateWorkspace('Products')}>View product performance →</button>
           {showAdvertisingDateUndo ? <div className="advertising-date-confirmation" role="status"><span>Showing business and advertising results for {advertisingDateRange(fromDate, toDate)}.</span><button className="text-btn" onClick={undoAdvertisingDates}>Undo</button></div> : null}
           <button className="text-btn" onClick={() => navigateWorkspace('Advertising')}>View advertising performance →</button>
@@ -889,7 +899,6 @@ export function App() {
             <KpiCard label="Break-even TACOS" value={unitEconomics.breakEvenTacos === null ? '—' : `${unitEconomics.breakEvenTacos.toFixed(2)}%`} tone={unitEconomics.breakEvenTacos === null ? 'neutral' : summary.tacos <= unitEconomics.breakEvenTacos ? 'positive' : 'negative'} hint={unitEconomics.breakEvenTacos === null ? 'Needs complete costs and gross sales' : `Current TACOS ${summary.tacos.toFixed(2)}%`} onClick={() => setHomeMetric('BREAK_EVEN_TACOS')} />
             <KpiCard label="Fee audit" value="Review charges" hint="Open an evidence-based fee review" onClick={() => setFeeAuditOpen(true)} />
           </section>
-          {accountCharges.length ? <details className="seller-disclosure"><summary>Account charges</summary><small className="seller-footnote">Included in business profit · Not allocated to individual products</small><div className="table-scroll"><table><thead><tr><th>Charge / adjustment</th><th>Amount</th><th>Status</th></tr></thead><tbody>{accountCharges.map((item, index) => <tr key={index}><td>{item.label}</td><td>{advertisingMoney(item.amount)}</td><td>{item.classified ? 'Included' : 'Included · Needs review'}</td></tr>)}</tbody></table></div></details> : null}
           </details>
 
           <details className="seller-disclosure"><summary>Where the money went</summary><ProfitBridge format={money} profit={profitAfterAds} items={[

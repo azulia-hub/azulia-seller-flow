@@ -30,6 +30,8 @@ describe('businessOverview', () => {
     expect(result.summary.operatingNet).toBe(1000)
     // Profit after ads & cogs (400) = 1000 - 400 = 600
     expect(result.profitAfterAds).toBe(600)
+    expect(result.deductions).toBe(-630)
+    expect(buildBusinessOverview(events, [], 'BLOCK').deductions).toBe(-230)
 
     // Net sale (Net Amazon Payout) = gross (1230) - refunds (0) - marketplace (150) - shipping (70) + reimbursements (0) = 1010
     expect(result.netMarketplaceProceeds).toBe(1010)

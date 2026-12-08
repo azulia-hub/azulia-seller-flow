@@ -33,9 +33,8 @@ export function ProductsView({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="adsw-banner adsw-banner-partial" style={{ fontSize: 12 }}>
-        <strong>Product join policy:</strong> Total product sales uses verified financial orders
-        (excluding GST) within the date window; Reported ad spend is before GST. TACOS and profit
-        after ads appear only when both sides have verified coverage.
+        <strong>Product join policy:</strong> TACOS uses reported ad spend and recorded sales before GST. Pending orders are excluded
+        from TACOS when pre-GST sales are unavailable.
       </div>
 
       <div className="adsw-table-card" aria-label="Products advertising table">
@@ -49,7 +48,7 @@ export function ProductsView({
                 <th className="is-numeric">Reported Spend</th>
                 <th className="is-numeric">Total Sales</th>
                 <th className="is-numeric">Attributed Sales</th>
-                <th className="is-numeric">TACOS</th>
+                <th className="is-numeric">TACOS excl. GST</th>
                 <th className="is-numeric">ROAS</th>
                 <th className="is-numeric">ACOS</th>
                 <th className="is-numeric">Profit after Ads</th>
@@ -87,7 +86,7 @@ export function ProductsView({
                         : '—'}
                     </td>
                     <td data-label="Attributed Sales" className="is-numeric">{(prod.metrics.attributedSales === null ? '—' : formatMoney(prod.metrics.attributedSales))}</td>
-                    <td data-label="TACOS" className="is-numeric">{formatPercent(prod.metrics.tacos)}</td>
+                    <td data-label="TACOS excl. GST" className="is-numeric">{formatPercent(prod.metrics.tacos)}</td>
                     <td data-label="ROAS" className="is-numeric">{formatMultiplier(prod.metrics.roas)}</td>
                     <td data-label="ACOS" className="is-numeric">{formatPercent(prod.metrics.acos)}</td>
                     <td data-label="Profit after Ads" className="is-numeric">

@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { formatInr } from '../adapters/formatting/currency'
 import { cents } from '../adapters/amazon-report-sync/money'
-import { payoutReconciliation, settlementActivityByCategory, type BankCredit, type SettlementActivity } from '../core/cashflow/payoutReconciliation'
+import { payoutReconciliation, settlementActivityByCategory, type BankCredit, type SettlementActivity, type SettlementCategory } from '../core/cashflow/payoutReconciliation'
 import type { PayoutGroup } from '../core/cashflow/weeklyPayout'
 import { CopyValue } from './CopyValue'
 
+const categoryOrder: readonly SettlementCategory[] = ['Sales', 'Refunds', 'Fees', 'Reimbursements', 'Taxes', 'Reserves', 'Adjustments and unclassified']
 const money = (minor: number | null | undefined) => minor == null ? 'Unavailable' : formatInr(minor / 100)
 
 function creditKey(account: string, groupId: string) {
@@ -20,10 +21,10 @@ export function loadPayoutCredit(account: string, groupId: string): BankCredit |
   } catch { /* Unavailable storage is surfaced if the user tries to save. */ }
 }
 
-function ActivityCategory({ category, rows, total }: ReturnType<typeof settlementActivityByCategory>[number]) {
+function ActivityCategory({ category, rows }: ReturnType<typeof settlementActivityByCategory>[number]) {
   const [limit, setLimit] = useState(20)
   return <details>
-    <summary>{category} · {money(total)}</summary>
+    <summary>{category}</summary>
     <ul>{rows.slice(0, limit).map(row => <li key={row.id}>
       {row.label} · {row.postedAt.slice(0, 10) || 'Date unavailable'} · {money(row.amountMinor)}
     </li>)}</ul>
@@ -41,6 +42,8 @@ export function PayoutDetails({ account, group, activity = [], onCreditChange }:
   const [reference, setReference] = useState(credit?.reference ?? '')
   const [message, setMessage] = useState('')
   const result = payoutReconciliation(group, activity, credit)
+  const categories = settlementActivityByCategory(activity)
+    .sort((left, right) => categoryOrder.indexOf(left.category) - categoryOrder.indexOf(right.category))
   const minor = Number(cents(amount) ?? 0n)
   const canSave = Number.isSafeInteger(minor) && minor > 0 && Boolean(date)
   const statuses = {
@@ -65,18 +68,23 @@ export function PayoutDetails({ account, group, activity = [], onCreditChange }:
   return <section className="seller-feature-panel" aria-label="Payout details">
     <p>Settlement {group.id} <CopyValue label="settlement ID" value={group.id} /></p>
     {group.traceReference ? <p>Transfer reference {group.traceReference} <CopyValue label="payout reference" value={group.traceReference} /></p> : null}
-    <dl className="seller-feature-fields">
-      <div><dt>Opening balance</dt><dd>{money(group.openingMinor)}</dd></div>
-      <div><dt>Linked activity</dt><dd>{money(result.activityMinor)}</dd></div>
-      <div><dt>Calculated from available data</dt><dd>{money(result.calculated)}</dd></div>
-      <div><dt>{group.open ? 'Amazon open balance' : 'Amazon settlement amount'}</dt><dd>{money(group.amountMinor)}</dd></div>
-      <div><dt>Settlement difference</dt><dd>{money(result.settlementDifference)}</dd></div>
-    </dl>
-    <p>The settlement check uses linked transactions already synced to this device. Source coverage can be incomplete.</p>
-    {activity.length > 0 ? <details>
-      <summary>Linked activity breakdown ({activity.length} {activity.length === 1 ? 'transaction' : 'transactions'})</summary>
-      {settlementActivityByCategory(activity).map(category => <ActivityCategory key={category.category} {...category} />)}
-    </details> : <p>No released transactions are linked in the current cache.</p>}
+    <div className="table-scroll"><table className="money-breakdown" aria-label="Settlement breakdown">
+      <thead><tr><th scope="col">Settlement activity</th><th scope="col">Amount</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Opening balance</th><td>{money(group.openingMinor)}</td></tr>
+        {categories.map(category => <tr key={category.category}>
+          <td><ActivityCategory {...category} /></td>
+          <td>{category.total !== null && category.total > 0 ? '+' : ''}{money(category.total)}</td>
+        </tr>)}
+        {!activity.length ? <tr><td colSpan={2}>No released transactions are linked in the current cache.</td></tr> : null}
+      </tbody>
+      <tfoot>
+        <tr><th scope="row">Calculated from synced transactions</th><td>{money(result.calculated)}</td></tr>
+        <tr><th scope="row">{group.open ? 'Amazon open balance' : 'Amazon settlement amount'}</th><td><strong>{money(group.amountMinor)}</strong></td></tr>
+        <tr><th scope="row">Unreconciled difference</th><td>{money(result.settlementDifference)}</td></tr>
+      </tfoot>
+    </table></div>
+    <p>The difference is Amazon’s amount minus the calculated balance. Linked transactions on this device may be incomplete.</p>
     {result.bankStatus !== 'UNAVAILABLE' ? <>
       <h4>Bank deposit check</h4>
       <p>{statuses[result.bankStatus]} · Amazon transfer {money(result.transfer)}

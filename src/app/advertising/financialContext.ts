@@ -1,3 +1,4 @@
+import { isCustomerSale } from '../../core/analytics/dashboardSummary'
 import { createPulsePeriodEvaluator, type PulseScoreboardInput } from '../../core/analytics/pulseScoreboard'
 import { summarizeProductProfitability } from '../../core/analytics/orderProfit'
 import { orderDateFinancialProductsForAdvertising } from '../../core/advertising/workspaceFinancial'
@@ -30,7 +31,14 @@ export function createAdvertisingFinancialContext(input: FinancialInput, asOf: s
       const productIds = [...new Set([...order.skus, ...items.flatMap(item => item.sku ? [item.sku] : [])])]
       return { productIds: items.some(item => !item.sku) ? [] : productIds, amount: order.orderValue }
     })
-    const financialProducts = orderDateFinancialProductsForAdvertising(cohort.events, products, input.includeCustomerTax !== false)
+    const taxFreeProducts = orderDateFinancialProductsForAdvertising(cohort.events, products, false)
+    const financialProducts = input.includeCustomerTax === false ? taxFreeProducts
+      : orderDateFinancialProductsForAdvertising(cohort.events, products, true)
+    const recordedSalesExcludingTax = {
+      account: cohort.events.reduce((sum, event) =>
+        event.amountType !== 'TAX' && isCustomerSale(event) ? sum + event.amount : sum, 0),
+      byProduct: new Map(taxFreeProducts.map(product => [product.productId, product.totalProductSales])),
+    }
     const represented = new Set(financialProducts.map(product => product.productId))
     const pendingProductIds = new Set(pendingSales.flatMap(order => order.productIds))
     const awaitingFinancials = [...pendingProductIds].filter(id => !represented.has(id)).map(productId => ({
@@ -43,6 +51,6 @@ export function createAdvertisingFinancialContext(input: FinancialInput, asOf: s
     const completeCoverage = input.coverage
       ? Boolean(coverageEnd && missingRanges({ from: indiaDateToUtcIso(from), to: coverageEnd }, input.coverage).length === 0)
       : Boolean(input.uploadedFrom && input.uploadedTo && input.uploadedFrom <= from && input.uploadedTo >= to)
-    return { products: [...financialProducts, ...awaitingFinancials], accountSales: period.totalSales, knownProductIds, pendingSales, awaitingFinancialProductIds: new Set(awaitingFinancials.map(product => product.productId)), completeCoverage, compatibleTaxBasis: input.compatible }
+    return { products: [...financialProducts, ...awaitingFinancials], accountSales: period.totalSales, recordedSalesExcludingTax, knownProductIds, pendingSales, awaitingFinancialProductIds: new Set(awaitingFinancials.map(product => product.productId)), completeCoverage, compatibleTaxBasis: input.compatible }
   }
 }

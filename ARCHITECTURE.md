@@ -145,6 +145,8 @@ corrected coverage. Bridge 13 / Android 0.2.14 (code 24) packages the native cha
 
 ## Advertising workspace sources (ADR-089, implementation in progress)
 
+Advertising workspace TACOS uses Sponsored Products spend before GST and recorded order-date sales before customer GST. Pending order values remain available in the sales display and are excluded from TACOS because their pre-tax amounts are unverified.
+
 The presentation contract lives in `src/features/advertising-workspace/contract.ts`.
 Generic aggregation and weighted ratios live in `core/advertising/workspace.ts`;
 application orchestration supplies compatible precomputed financial product

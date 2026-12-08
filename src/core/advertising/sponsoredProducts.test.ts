@@ -158,12 +158,13 @@ describe('seller overview composition', () => {
 })
 
 
-it('lists included account entries independently of ads while preserving unknown adjustments', () => {
+it('lists unlinked advertising and preserves unknown account adjustments', () => {
   const account = event('account', null, -25, 'OTHER', { orderId: null, rawDescription: 'Account service', classified: false })
   const rows = listAccountCharges([...events, account,
     event('linked', null, -10, 'OTHER'),
+    event('unlinked-ad', null, -50, 'ADVERTISING_FEE', { orderId: null, rawDescription: 'Booked advertising' }),
     event('transfer', null, -500, 'OTHER', { orderId: null, amountClass: 'SETTLEMENT' }),
   ])
-  expect(rows).toEqual([{ label: 'Account service', amount: -25, classified: false }])
+  expect(rows).toEqual([{ label: 'Account service', amount: -25, classified: false }, { label: 'Booked advertising', amount: -50, classified: true }])
   expect(listAccountCharges([])).toEqual([])
 })
