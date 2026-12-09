@@ -49,9 +49,14 @@ export async function createReportSync(options: { directory: string; connectionK
     let lookupId: string | null = null
     try {
       const now = Date.now(), purchaseCoverage = JSON.parse(store.get('purchaseCoverage') ?? '[]') as SyncRange[]
+      const coverageGap = mergeCoverage([...requested(), defaultRange()])
+        .flatMap(range => missingRanges(range, purchaseCoverage)).sort((a, b) => a.from.localeCompare(b.from))[0]
+      const jobs = store.jobs()
+      // Share the one-minute Orders list allowance with backfill when there is a gap.
+      const recentInterval = coverageGap || jobs.some(job => job.kind === 'purchases') ? 120000 : 60000
       // Recent changes have their own resumable stream and cannot sit behind purchase backfill.
       const ordersCutoff=now-2*60000
-      if(!store.jobs().some(job=>job.kind==='recent-orders')&&now-Number(store.get('lastRecentOrdersRefresh')??0)>=Math.min(refreshInterval,60000)){
+      if(!jobs.some(job=>job.kind==='recent-orders')&&now-Number(store.get('lastRecentOrdersRefresh')??0)>=recentInterval){
         const previous=Date.parse(store.get('recentOrdersThrough')??'')
         const recentFrom=Math.max(Number.isFinite(previous)?previous-15*60000:ordersCutoff-3600000,ordersCutoff-3600000)
         const catchupFrom=Number.isFinite(previous)?previous-15*60000:ordersCutoff-3*86400000
@@ -60,8 +65,10 @@ export async function createReportSync(options: { directory: string; connectionK
       }
       let job = store.jobs().find(job=>job.kind==='recent-orders')??store.jobs().find(orderReadJob)
       if (!job && now >= listNext) {
-        const gap = [...requested(), defaultRange()].flatMap(range => missingRanges(range, purchaseCoverage)).sort((a, b) => b.to.localeCompare(a.to))[0]
-        if (gap) store.enqueue('purchases', gap)
+        if (coverageGap) store.enqueue('purchases', {
+          from: new Date(Math.max(Date.parse(coverageGap.from), Date.parse(coverageGap.to) - 31 * 86400000)).toISOString(),
+          to: coverageGap.to,
+        })
         else if (now - Number(store.get('lastPurchaseRefresh') ?? 0) > refreshInterval) {
           const range = defaultRange()
           store.enqueue('purchases', { from: new Date(Math.max(Date.parse(range.from), now - 3 * 86400000)).toISOString(), to: range.to })

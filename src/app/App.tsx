@@ -24,7 +24,7 @@ import { OrderActivityContext } from '../components/OrderActivityContext'
 import { FocusPriorities } from '../components/FocusPriorities'
 import { buildFocusAnalysis, type FocusArea } from '../core/insights/focusAnalysis'
 import { previewProductProfitability } from '../core/analytics/productCostPreview'
-import { productComparisonHistoryCoverage,comparisonObservationCutoff } from '../core/analytics/productPerformance'
+import { productComparisonHistoryCoverage, productHistoryCoverage,comparisonObservationCutoff } from '../core/analytics/productPerformance'
 import { buildBusinessOverview } from '../core/analytics/businessOverview'
 import { getIndiaToday } from '../core/sync/planner'
 import { computePulseScoreboard } from '../core/analytics/pulseScoreboard'
@@ -361,6 +361,9 @@ export function App() {
   }, [orderHistory, previousRange])
   const productComparisonRange = useMemo(() => fromDate && toDate ? previousEqualRange({ from: fromDate, to: toDate }) : undefined, [fromDate, toDate])
   const comparisonAsOf = comparisonObservationCutoff(automaticDelivery.status?.coverage,automaticDelivery.status?.purchaseCoverage,new Date().toISOString(),330)
+  const dashboardHistoryIncomplete = isApiData && active === 'Home' && productHistoryCoverage(
+    orderCohort?.range, automaticDelivery.status?.coverage, automaticDelivery.status?.purchaseCoverage, 330, comparisonAsOf,
+  ) !== 'DOWNLOADED'
   const productComparisonCoverage = productComparisonHistoryCoverage(fromDate && toDate ? { from: fromDate, to: toDate } : undefined, productComparisonRange,
     automaticEnabled && currentImportId?.startsWith('api:') ? automaticDelivery.status?.coverage : undefined,
     automaticEnabled && currentImportId?.startsWith('api:') ? automaticDelivery.status?.purchaseCoverage : undefined, 330,comparisonAsOf)
@@ -840,15 +843,19 @@ export function App() {
           {!dataset ? <section className="welcome-empty"><img className="welcome-logo" src={`${import.meta.env.BASE_URL}brand/azulia-logo.webp`} alt="Azulia" width="112" height="112" /><h2>Get your first trustworthy profit view</h2><ol className="welcome-steps"><li><b>Upload</b><span>Choose your marketplace CSV or TSV report.</span></li><li><b>Review</b><span>Confirm reconciliation and unfamiliar transactions.</span></li><li><b>Add costs</b><span>Complete or explicitly estimate product costs.</span></li><li><b>Analyze</b><span>Trace Dashboard → SKU → order evidence.</span></li></ol><button className="primary" onClick={() => setActive('Reports')}>Upload your first report</button><small>Your data stays in this browser. Profit remains an estimate until cost coverage is complete.</small></section> : null}
           {dataset ? <>
 
-          <div className="section-label"><span>Business snapshot</span><small>Primary metrics</small></div>
+          <div className="section-label"><span>Business snapshot</span><small>{dashboardHistoryIncomplete ? 'Partial history' : 'Primary metrics'}</small></div>
+          {dashboardHistoryIncomplete ? <div className="profit-status" role="status">
+            <span>Order or financial history is incomplete for {advertisingDateRange(fromDate, toDate)}. Sales and profit reflect synced records so far.</span>
+            <button className="text-btn" onClick={() => { navigateWorkspace('Data & Settings'); setFocusSyncStatus(true) }}>View sync status →</button>
+          </div> : null}
           {!costStatus.complete ? <div className="profit-status" role="status"><span>{missingCostPolicy === 'ASSUME_ZERO' ? 'Estimated profit · missing product costs are assumed ₹0.' : 'Profit is incomplete until product costs are added.'}</span><button className="text-btn" onClick={() => setActive('Costs')}>Add missing costs →</button></div> : null}
           <section className="kpi-grid primary-kpis">
             <KpiCard label="Profit so far" value={dataset && costStatus.profitReady ? money(profitAfterAds) : '—'} tone={profitAfterAds >= 0 ? 'positive' : 'negative'} note="Recorded activity, including deferred amounts; excludes settlements." hint={costStatus.complete ? 'Includes booked advertising expense' : missingCostPolicy === 'ASSUME_ZERO' ? 'Estimated · missing costs assumed ₹0' : 'Add missing product costs'} onClick={() => setHomeMetric('PROFIT')} />
-            <KpiCard label="Gross sales" value={dataset ? money(summary.grossSales) : '—'} tone="positive" hint="Positive product-sale events" onClick={() => setHomeMetric('GROSS_SALES')} />
+            <KpiCard label="Gross sales" value={dataset ? money(summary.grossSales) : '—'} tone="positive" hint={dashboardHistoryIncomplete ? "Partial sales · history incomplete" : "Positive product-sale events"} onClick={() => setHomeMetric('GROSS_SALES')} />
             <KpiCard label="Net marketplace proceeds" value={dataset ? money(business.netMarketplaceProceeds) : '—'} tone={business.netMarketplaceProceeds >= 0 ? 'positive' : 'negative'} hint="Sales − refunds − marketplace and shipping fees + reimbursements" note="Released and deferred activity; before product costs and advertising. Not a bank deposit." />
             <KpiCard label="Profit margin" value={dataset && costStatus.profitReady ? `${profitMargin.toFixed(2)}%` : '—'} tone={profitMargin >= 0 ? 'positive' : 'negative'} hint="Business profit ÷ gross sales" onClick={() => setHomeMetric('PROFIT_MARGIN')} />
 
-            <KpiCard label="Return rate" value={dataset ? `${summary.returnRate.toFixed(2)}%` : '—'} tone={summary.returnRate > 15 ? 'negative' : 'neutral'} hint={`${summary.returnQuantity.toLocaleString('en-IN')} returned units`} onClick={() => setHomeMetric('RETURN_RATE')} />
+            <KpiCard label="Return rate" value={dashboardHistoryIncomplete ? '—' : `${summary.returnRate.toFixed(2)}%`} tone={!dashboardHistoryIncomplete && summary.returnRate > 15 ? 'negative' : 'neutral'} hint={dashboardHistoryIncomplete ? 'Available when history is synced' : `${summary.returnQuantity.toLocaleString('en-IN')} returned units`} onClick={dashboardHistoryIncomplete ? undefined : () => setHomeMetric('RETURN_RATE')} />
 
           </section>
 

@@ -34,6 +34,8 @@ for (const width of [390, 1280]) test(`weekly payout card joins Amazon channels 
     ],
   } }))
   await page.goto('/')
+  await expect(page.getByText(/Order or financial history is incomplete/)).toBeVisible({ timeout: 25000 })
+  await expect(page.locator('.primary-kpis .kpi-card').filter({ hasText: 'Return rate' }).locator('strong')).toHaveText('—')
   const card = page.getByRole('region', { name: 'This week’s payout' })
   await expect(card.getByText('Fri, 27 Nov · Open balance')).toBeVisible()
   await expect(card.getByText('Sat, 28 Nov · Open balance')).toBeVisible()

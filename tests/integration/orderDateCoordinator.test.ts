@@ -30,7 +30,7 @@ it('isolates an unsupported financial reference instead of imposing its six-hour
   } finally { vi.useRealTimers(); await sync?.close(); await rm(directory, { recursive: true, force: true }) }
 })
 
-it('prioritizes recently updated orders over queued historical purchase pages',async()=>{
+it('reads recent orders first and gives historical purchases the next list slot',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'azulia-recent-order-'))
  let sync:Awaited<ReturnType<typeof createReportSync>>|undefined
  vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-15T10:00:00Z'))
@@ -48,6 +48,7 @@ it('prioritizes recently updated orders over queued historical purchase pages',a
     pages.push(url)
     return Response.json({payload:{Orders:[{AmazonOrderId:id,PurchaseDate:purchased,OrderStatus:'Unshipped',FulfillmentChannel:'MFN',MarketplaceId:'A21TJRUUN4KGV'}]}})
    }
+   if(url.pathname===`/orders/v0/orders/${id}/orderItems`)return Response.json({payload:{OrderItems:[]}})
    if(url.pathname==='/finances/2024-06-19/transactions')return Response.json({payload:{transactions:[]}})
    throw new Error('Unexpected endpoint')
   })
@@ -58,5 +59,8 @@ it('prioritizes recently updated orders over queued historical purchase pages',a
   expect(sync.snapshot().orders?.find(order=>order.id===id)?.status).toBe('Unshipped')
   expect(sync.status().ordersCheckedAt).not.toBeNull()
   expect(sync.status().purchaseCoverage).toEqual([])
+  await vi.advanceTimersByTimeAsync(61000)
+  expect(pages[1].searchParams.get('CreatedAfter')).toBe('2026-08-01T00:00:00Z')
+  expect(sync.status().purchaseCoverage).toEqual([{ from: '2026-08-01T00:00:00Z', to: '2026-09-01T00:00:00Z' }])
  }finally{await sync?.close();vi.useRealTimers();await rm(directory,{recursive:true,force:true})}
 })
