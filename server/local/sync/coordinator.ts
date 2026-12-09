@@ -6,7 +6,7 @@ import { missingRanges, mergeCoverage, type SyncRange } from '../../../src/core/
 import type { SyncStatus, SyncSnapshot } from '../../../src/adapters/amazon-report-sync/protocol.ts'
 import type { PilotCredentials } from '../../amazon/pilot.ts'
 import { object, text } from '../../../src/adapters/amazon-report-sync/money.ts'
-export async function createReportSync(options: { directory: string; connectionKey: string; credentials: PilotCredentials; request?: typeof fetch }) {
+export async function createReportSync(options: { directory: string; connectionKey: string; credentials: PilotCredentials; request?: typeof fetch; watchedOrders?: () => readonly string[] }) {
   const store = await openSyncStore(options.directory, options.connectionKey), read = createActivityReader(options.credentials, options.request)
   const orderReader = createOrderDateReader(options.credentials, options.request)
   for (const issue of store.orderDateIssueRecords()) {
@@ -22,6 +22,13 @@ export async function createReportSync(options: { directory: string; connectionK
   const today = () => Date.parse(new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)) - 330 * 60000
   const defaultRange = (): SyncRange => ({ from: new Date(today() - 29 * 86400000).toISOString(), to: new Date(Math.floor((Date.now() - 5 * 60000) / 60000) * 60000).toISOString() })
   const requested = (): SyncRange[] => JSON.parse(store.get('requested') ?? '[]') as SyncRange[]
+  const watchedOrderIds = () => [...new Set(options.watchedOrders?.().slice(0, 50))]
+    .filter(id => typeof id === 'string' && /^\d{3}-\d{7}-\d{7}$/.test(id))
+  const safeTCheck = (id: string) => {
+    const checkedAt = Number(store.get(`orderFinanceChecked:${id}`) ?? 0)
+    const failedAt = Number(store.get(`orderFinanceFailed:${id}`) ?? 0)
+    return { checkedAt: Math.max(checkedAt, failedAt), failed: failedAt > checkedAt }
+  }
   if (!requested().length) store.set('requested', JSON.stringify([defaultRange()]))
   function want(range: SyncRange) {
     const from = Date.parse(range.from), to = Math.min(Date.parse(range.to), Date.now() - 5 * 60000)
@@ -153,16 +160,29 @@ export async function createReportSync(options: { directory: string; connectionK
           const high = coverage.map(range => range.to).sort().at(-1)!
           store.enqueue('refresh', { from: new Date(Math.max(Date.parse(high) - 3 * 86400000, Date.parse(coverage[0].from))).toISOString(), to: cutoff })
           store.set('lastRefresh', String(now))
-        } else if (gap) store.enqueue('history', gap)
-        else {
-          const due = store.unresolvedOrders().find(row => now - row.checked > 6 * 3600000)
-          if (due) store.enqueue('order', { from: cutoff, to: cutoff }, due.id)
+        } else {
+          const watched = watchedOrderIds().find(id => now - safeTCheck(id).checkedAt >= 30 * 60000)
+          if (watched) store.enqueue('order', { from: cutoff, to: cutoff }, watched)
+          else if (gap) store.enqueue('history', gap)
+          else {
+            const due = store.unresolvedOrders().find(row => now - row.checked > 6 * 3600000)
+            if (due) store.enqueue('order', { from: cutoff, to: cutoff }, due.id)
+          }
         }
       }
       const job = store.jobs().find(job => !orderReadJob(job))
       if (!job) { state = 'idle'; nextAttempt = Date.now() + 60000; return }
       if (Date.now() - job.createdAt > 23 * 3600000) { store.discardJob(job.id); nextAttempt = Date.now() + 3000; return }
-      const result = await read(job, abort.signal)
+      const result = await read(job, abort.signal).catch(cause => {
+        if (job.kind !== 'order' || !job.orderId || !watchedOrderIds().includes(job.orderId) ||
+            !(cause instanceof SourceError) || ![400, 404, 422].includes(cause.status)) throw cause
+        store.set(`orderFinanceFailed:${job.orderId}`, String(Date.now()))
+        store.discardJob(job.id)
+        state = 'waiting'
+        nextAttempt = Date.now() + 3000
+        return null
+      })
+      if (!result) return
       try {
         const sellers = [...new Set(result.records.map(record => text(object(record.sellingPartnerMetadata).sellingPartnerId)).filter(Boolean))]
         if (sellers.length > 1 || sellers.length === 1 && store.get('seller') && store.get('seller') !== sellers[0]) throw new Error('Amazon returned a different seller identity; source data was not merged.')
@@ -181,7 +201,7 @@ export async function createReportSync(options: { directory: string; connectionK
     want,
     configure(minutes:number){refreshInterval=Math.max(2,Math.min(5,minutes))*60000},
     refresh(range?:SyncRange,forceHistory=true){const selected=range??defaultRange();want(selected);const cutoff=new Date(Date.now()-5*60000).toISOString();if(forceHistory)for(const order of store.orders())if(order.purchased>=selected.from&&order.purchased<=selected.to)store.enqueue('history',{from:order.purchased,to:cutoff},order.id);store.set('lastRefresh','0');store.set('lastPurchaseRefresh','0');store.set('lastRecentOrdersRefresh','0');nextAttempt=0;void tick();void tickOrders()},
-    status(): SyncStatus { return { connectionKey: options.connectionKey, configured: true, ordersCheckedAt:store.get('lastOrdersScanAt'), revision: store.revision(), records: store.count(), catalogPending: store.catalogPending(), catalogError, orderDateIssues: store.orderDateIssues(), pendingOrderDates: store.pendingOrderDates(), pendingOrderCycles: store.pendingOrderCycles(), orderDatesSyncing: ordersRunning, orderDatesError: orderError || null, purchaseHistoryPending: mergeCoverage([...requested(), defaultRange()]).flatMap(range => missingRanges(range, JSON.parse(store.get('purchaseCoverage') ?? '[]') as SyncRange[])).length, missingWindows: mergeCoverage([...requested(), defaultRange()]).flatMap(range => missingRanges(range, store.coverage())).length, coverage: store.coverage(), purchaseCoverage: JSON.parse(store.get('purchaseCoverage') ?? '[]') as SyncRange[], state, lastSync: store.get('lastSync'), nextAttempt: nextAttempt ? new Date(nextAttempt).toISOString() : null, error } },
+    status(): SyncStatus { return { connectionKey: options.connectionKey, configured: true, safeTChecks: Object.fromEntries(watchedOrderIds().map(id => [id, safeTCheck(id)])), ordersCheckedAt:store.get('lastOrdersScanAt'), revision: store.revision(), records: store.count(), catalogPending: store.catalogPending(), catalogError, orderDateIssues: store.orderDateIssues(), pendingOrderDates: store.pendingOrderDates(), pendingOrderCycles: store.pendingOrderCycles(), orderDatesSyncing: ordersRunning, orderDatesError: orderError || null, purchaseHistoryPending: mergeCoverage([...requested(), defaultRange()]).flatMap(range => missingRanges(range, JSON.parse(store.get('purchaseCoverage') ?? '[]') as SyncRange[])).length, missingWindows: mergeCoverage([...requested(), defaultRange()]).flatMap(range => missingRanges(range, store.coverage())).length, coverage: store.coverage(), purchaseCoverage: JSON.parse(store.get('purchaseCoverage') ?? '[]') as SyncRange[], state, lastSync: store.get('lastSync'), nextAttempt: nextAttempt ? new Date(nextAttempt).toISOString() : null, error } },
     snapshot(since = -1): SyncSnapshot { const delta = Number.isSafeInteger(since) && since >= Number(store.get('deltaBase') ?? 0) && since <= store.revision(); return { ordersCheckedAt:store.get('lastOrdersScanAt'), delta, connectionKey: options.connectionKey, revision: store.revision(), updatedAt: store.get('updatedAt'), orders: store.orders(), purchaseCoverage:JSON.parse(store.get('purchaseCoverage')??'[]') as SyncRange[], records: delta ? store.changesSince(since) : store.records(), coverage: store.coverage() } },
     async close() { stopped = true; clearInterval(timer); abort.abort(); while (running || ordersRunning || catalogRunning) await new Promise(resolve => setTimeout(resolve, 20)); store.close() },
   }

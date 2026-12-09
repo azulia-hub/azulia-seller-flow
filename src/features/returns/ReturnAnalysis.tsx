@@ -35,6 +35,7 @@ type Props = {
   costs?: readonly ProductCost[]
   inspections: Record<string, ReturnInspectionRecord>
   inspectionError?: string
+  onTrackSafeT?: (orderId: string, sku: string) => Promise<boolean>
   onSaveInspection: (record: ReturnInspectionRecord) => Promise<boolean>
 }
 
@@ -49,6 +50,7 @@ export function ReturnAnalysis({
   inspections: activeInspections,
   inspectionError,
   onSaveInspection,
+  onTrackSafeT,
 }: Props) {
   const [viewMode, setViewMode] = useState<'INTELLIGENCE' | 'RECOVERY'>('INTELLIGENCE')
   const [expandedReturn, setExpandedReturn] = useState('')
@@ -204,6 +206,7 @@ export function ReturnAnalysis({
             productImage={selectedInspectItem.productImage}
             returnDate={selectedInspectItem.returnDate}
             currentInspection={selectedInspectItem.inspection}
+            onTrackSafeT={onTrackSafeT ? () => onTrackSafeT(selectedInspectItem.identity.orderId, selectedInspectItem.identity.sku) : undefined}
             saving={savingInspection}
             saveError={inspectionError}
             onSave={handleSaveInspection}

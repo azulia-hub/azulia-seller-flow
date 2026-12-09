@@ -19,6 +19,7 @@ export interface ReturnInspectionFormProps {
   readonly saveError?: string
   readonly formatMoney?: (amount: number) => string
   readonly onSave: (record: ReturnInspectionRecord) => void
+  readonly onTrackSafeT?: () => Promise<boolean>
   readonly onClose: () => void
 }
 
@@ -67,6 +68,7 @@ export function ReturnInspectionForm(props: ReturnInspectionFormProps) {
     formatMoney = (val: number) => `₹${val.toLocaleString('en-IN')}`,
     onSave,
     onClose,
+    onTrackSafeT,
   } = props
 
   // Rule: Default inspections strictly to unconfirmed AWAITING_INSPECTION; require explicit condition selection.
@@ -90,6 +92,8 @@ export function ReturnInspectionForm(props: ReturnInspectionFormProps) {
     ]
   })
 
+  const [tracking, setTracking] = useState(false)
+  const [tracked, setTracked] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   useEffect(() => {
@@ -526,6 +530,13 @@ export function ReturnInspectionForm(props: ReturnInspectionFormProps) {
               </span>
             </div>
             <div className="recovery-footer-buttons">
+              {onTrackSafeT ? <button type="button" className="secondary" disabled={saving || tracking || tracked} onClick={async () => {
+                setTracking(true)
+                try {
+                  if (await onTrackSafeT()) setTracked(true)
+                  else setErrorMessage('Could not add this return to the SAFE-T watchlist.')
+                } finally { setTracking(false) }
+              }}>{tracked ? 'Tracking for SAFE-T' : 'Track for SAFE-T'}</button> : null}
               <button type="button" className="secondary" onClick={onClose} disabled={saving}>
                 Cancel
               </button>

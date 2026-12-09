@@ -64,3 +64,29 @@ it('reads recent orders first and gives historical purchases the next list slot'
   expect(sync.status().purchaseCoverage).toEqual([{ from: '2026-08-01T00:00:00Z', to: '2026-09-01T00:00:00Z' }])
  }finally{await sync?.close();vi.useRealTimers();await rm(directory,{recursive:true,force:true})}
 })
+
+it('checks watched orders directly even while historical Finance coverage is missing', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'azulia-safe-t-'))
+  const orderId = '403-0000000-0000001'
+  let sync: Awaited<ReturnType<typeof createReportSync>> | undefined
+  vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-09T10:00:00Z'))
+  try {
+    const queries: URLSearchParams[] = []
+    const request = vi.fn<typeof fetch>(async input => {
+      const url = new URL(String(input))
+      if (url.hostname === 'api.amazon.com') return Response.json({ access_token: 'fixture-access', token_type: 'bearer', expires_in: 3600 })
+      if (url.pathname === '/orders/v0/orders') return Response.json({ payload: { Orders: [] } })
+      if (url.pathname === '/finances/2024-06-19/transactions') {
+        queries.push(url.searchParams)
+        return Response.json({ payload: { transactions: [] } })
+      }
+      throw new Error('Unexpected test request.')
+    })
+    sync = await createReportSync({ directory, connectionKey: 'fixture', watchedOrders: () => [orderId],
+      credentials: { AMAZON_SP_CLIENT_ID: 'id', AMAZON_SP_CLIENT_SECRET: 'secret', AMAZON_SP_REFRESH_TOKEN: 'refresh' }, request })
+    await vi.advanceTimersByTimeAsync(6100)
+    expect(queries[0].get('relatedIdentifierValue')).toBe(orderId)
+    expect(queries.filter(query => query.get('relatedIdentifierValue') === orderId)).toHaveLength(1)
+    expect(sync.status().safeTChecks?.[orderId]).toEqual({ checkedAt: Date.parse('2026-12-09T10:00:00Z'), failed: false })
+  } finally { await sync?.close(); vi.useRealTimers(); await rm(directory, { recursive: true, force: true }) }
+})

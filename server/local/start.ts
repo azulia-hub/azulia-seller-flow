@@ -49,7 +49,11 @@ try {
   options.adsSources = adsSources
   for (const kind of adsReportKinds) if (kind !== 'advertisedProduct') adsSources[kind] = await openAdsService({ kind, clientFactory, directory: fileURLToPath(new URL('../../.local/ads-cache/', import.meta.url)), credentialsFile: defaultAdsCredentialsPath(), fallbackCredentialsFile: fileURLToPath(new URL('../../.local/amazon-ads-credentials.json', import.meta.url)) })
   startupStage = 'source cache and background sync'
-  sync = pilotCredentialsConfigured(credentials) ? await createReportSync({ directory: fileURLToPath(new URL('../../.local/activity-cache/', import.meta.url)), connectionKey: createHash('sha256').update(JSON.stringify(credentials)).digest('hex'), credentials }) : undefined
+  const connectionKey = createHash('sha256').update(JSON.stringify(credentials)).digest('hex')
+  sync = pilotCredentialsConfigured(credentials) ? await createReportSync({ directory: fileURLToPath(new URL('../../.local/activity-cache/', import.meta.url)), connectionKey, credentials, watchedOrders: () => {
+    const watches = device?.get(`safe-t:${connectionKey}`).value
+    return Array.isArray(watches) ? watches.filter(watch => watch?.status === 'WATCHING').map(watch => watch.orderId) : []
+  } }) : undefined
   options.sync = sync
   if(sync){calculation=createBackgroundCalculation(sync,device,fileURLToPath(new URL('../../.local/device-data/',import.meta.url)),credentials);options.calculation=calculation}
   listener.on('error', (cause: NodeJS.ErrnoException) => {

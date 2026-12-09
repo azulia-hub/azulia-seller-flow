@@ -252,7 +252,7 @@ export async function openSyncStore(directory: string, key: string) {
         if (nextToken) db.prepare('UPDATE jobs SET next_token=? WHERE id=?').run(nextToken, job.id)
         else {
           if (job.kind === 'history' || job.kind === 'refresh') { const before = JSON.stringify(coverage()), after = JSON.stringify(mergeCoverage([...coverage(), { from: job.from, to: job.to }])); set('coverage', after); if (before !== after && revision() === 0) changed = true }
-          if (job.kind === 'order') { db.prepare('UPDATE records SET checked=? WHERE order_id=?').run(Date.now(), job.orderId); db.prepare('UPDATE order_dates SET cycle_checked=? WHERE id=?').run(Date.now(), job.orderId) }
+          if (job.kind === 'order' && job.orderId) { set(`orderFinanceChecked:${job.orderId}`, String(Date.now())); db.prepare('UPDATE records SET checked=? WHERE order_id=?').run(Date.now(), job.orderId); db.prepare('UPDATE order_dates SET cycle_checked=? WHERE id=?').run(Date.now(), job.orderId) }
           db.prepare('DELETE FROM jobs WHERE id=?').run(job.id)
           set('lastSync', new Date().toISOString())
         }

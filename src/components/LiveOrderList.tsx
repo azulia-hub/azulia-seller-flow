@@ -6,12 +6,13 @@ import { useMemo, useState } from 'react'
 import { summarizeCohortOrders, type OrderCohort } from '../core/analytics/orderLifecycle'
 
 /** Orders can exist before financial postings; source order totals are never treated as revenue. */
-export function LiveOrderList({ cohort, costs, policy, normalizeSku, formatMoney }: {
+export function LiveOrderList({ cohort, costs, policy, normalizeSku, formatMoney, onTrackSafeT }: {
   cohort: OrderCohort
   costs: readonly ProductCost[]
   policy: MissingCostPolicy
   normalizeSku?: (sku: string) => string
   formatMoney: (value: number) => string
+  onTrackSafeT?: (orderId: string) => void
 }) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
@@ -41,6 +42,7 @@ export function LiveOrderList({ cohort, costs, policy, normalizeSku, formatMoney
             {financials ? <dl>{financials.financialRows.filter(row => row.value !== 0).map(row => <div key={row.label}>
               <dt>{row.label}</dt><dd>{row.value === null ? 'Cost missing' : formatMoney(row.value)}</dd>
             </div>)}</dl> : <small>Awaiting financial details</small>}
+            {onTrackSafeT ? <button type="button" className="text-btn" onClick={() => onTrackSafeT(order.orderId)}>Track for SAFE-T</button> : null}
             <ReviewOrderControl orderId={order.orderId} />
           </details>
         </td>
