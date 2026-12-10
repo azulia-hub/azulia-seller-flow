@@ -52,6 +52,7 @@ final class DeviceBridge {
     private Object execute(String action,JSONObject input) throws Exception {
         if(engine!=null && !BackgroundCapabilities.allows(action))throw new IllegalArgumentException("Unsupported background capability.");
         switch (action) {
+            case "ads.history": return ads.history(input);
             case "ads.entities": return ads.entities(input);
             case "ads.status": return ads.status(input);
             case "ads.import": if(activity instanceof MainActivity){main.post(()->((MainActivity)activity).importAds());return new JSONObject().put("opened",true);}throw new IllegalArgumentException("Open the app to import Ads credentials.");

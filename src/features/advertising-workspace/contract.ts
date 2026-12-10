@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 /** Codex owns this integration contract. UI-only work imports these types. */
 import type { AdvertisingGroup, AdvertisingMetrics, AdvertisingPerformanceTotals, AdvertisingScope } from '../../core/advertising/workspace'
 import type { AdvertisingRecommendation } from '../../core/advertising/recommendations'
@@ -153,6 +154,7 @@ export interface AdvertisingWorkspaceModel {
   readonly searchTermDetail?: AdvertisingDetailModel | null
 }
 export interface AdvertisingWorkspaceViewProps {
+  readonly renderHistory?: (campaignId?: string) => ReactNode
   readonly model: AdvertisingWorkspaceModel
   readonly formatMoney: (value: number) => string
   readonly onQueryChange: (patch: Partial<AdvertisingViewQuery>) => void

@@ -112,6 +112,12 @@ export async function openAdsService(options: { directory: string; credentialsFi
   if (options.autoStart !== false) { void tick().finally(schedule) }
   return {
     status, tick,
+    async history(profile: string, from: string, to: string, campaignId: string, page: number) {
+      await load()
+      if (!client || credentials?.profileId !== profile) throw new AdsError('The advertising profile changed.', 60, 409)
+      await client.verify()
+      return client.history(from, to, campaignId, page)
+    },
     async entities(kind: AdsEntityKind, nextToken?: string | null) {
       await load()
       if (!credentials || !client) throw new AdsError('Connect Amazon Ads before loading campaign configuration.', 60, 401)

@@ -24,12 +24,14 @@ export function AdvertisingWorkspaceView({
   onOpenSettings,
   onOpenFinancialProduct,
   onSaveGroup,
+  renderHistory,
 }: AdvertisingWorkspaceViewProps) {
   const { query, availableViews } = model
   const [isGroupModalOpen, setGroupModalOpen] = useState(false)
   const [editingGroup, setEditingGroup] = useState<AdvertisingGroup | null>(null)
 
-  const activeView = query.view
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const activeView = historyOpen ? 'history' : query.view
 
   // Scope selection helpers
   const handleScopeTypeChange = (scopeType: 'ACCOUNT' | 'PRODUCT' | 'GROUP') => {
@@ -319,6 +321,7 @@ export function AdvertisingWorkspaceView({
               className={`adsw-nav-tab ${isActive ? 'is-active' : ''}`}
               onClick={event => {
                 event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                setHistoryOpen(false)
                 onQueryChange({ view: view.id, page: 1 })
               }}
             >
@@ -326,10 +329,13 @@ export function AdvertisingWorkspaceView({
             </button>
           )
         })}
+        {renderHistory ? <button type="button" role="tab" aria-selected={historyOpen}
+          className={`adsw-nav-tab ${historyOpen ? 'is-active' : ''}`} onClick={() => setHistoryOpen(true)}>History</button> : null}
       </nav>
 
       {/* Active View Body */}
       <main className="adsw-view-content">
+        {activeView === 'history' && renderHistory?.()}
         {activeView === 'overview' && (
           <OverviewView
             model={model}
@@ -374,6 +380,8 @@ export function AdvertisingWorkspaceView({
           <EntityDetailView
             key={`${model.detail.entity.kind}:${model.detail.entity.id}`}
             detail={model.detail}
+            renderHistory={model.detail.entity.kind === 'CAMPAIGN' && renderHistory
+              ? () => renderHistory(model.detail!.entity.id) : undefined}
             calculationError={model.error}
             dateFilter={model.detail.entity.kind === 'CAMPAIGN' ? {
               range: requestedRange, appliedRange: query, onChange: ({ from, to }) => onQueryChange({ from, to, page: 1 }),

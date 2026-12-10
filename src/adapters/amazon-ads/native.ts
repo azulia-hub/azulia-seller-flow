@@ -1,3 +1,4 @@
+import { parseChangeHistory } from './changeHistory'
 import { nativeRequest } from '../device/bridge'
 import { parseAdsRows, validAdsDate } from './report'
 import type { SponsoredProductsReport } from '../../core/advertising/types'
@@ -92,7 +93,12 @@ export const nativeAdsFetch: typeof fetch = async (input, init) => {
   signal?.throwIfAborted()
   const url = new URL(String(input), 'https://azulia.invalid')
   let result: unknown
-  if (url.pathname === '/api/ads/entities') {
+  if (url.pathname === '/api/ads/history') {
+    const page = Number(url.searchParams.get('page') ?? 0)
+    const profileId = url.searchParams.get('profile') ?? ''
+    const value = await nativeRequest('ads.history', { profileId, page, from: url.searchParams.get('from'), to: url.searchParams.get('to'), campaignId: url.searchParams.get('campaign') ?? '' })
+    result = parseChangeHistory(value, page)
+  } else if (url.pathname === '/api/ads/entities') {
     const kind = entityKind(url.searchParams.get('kind')), profileId = url.searchParams.get('profile') ?? ''
     const page = await nativeRequest('ads.entities', { profileId, entity: kind, nextToken: url.searchParams.get('nextToken') ?? '' })
     result = parseEntityPage(kind, page, profileId, new Date().toISOString())

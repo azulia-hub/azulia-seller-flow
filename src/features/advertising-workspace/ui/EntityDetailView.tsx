@@ -8,7 +8,7 @@ import { useVisibleAdsAsins } from './VisibleAsins'
 import { DetailPagination, useDetailPage } from './DetailPagination'
 import { AdsIdentity } from './AdsIdentity'
 import { RecommendationNote } from './RecommendationNote'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { sortPerformanceRows } from '../sortPerformanceRows'
 import { useDialogFocus } from './useDialogFocus'
 import type {
@@ -30,6 +30,7 @@ import {
 } from './formatters'
 
 interface EntityDetailViewProps {
+  readonly renderHistory?: () => ReactNode
   readonly detail: AdvertisingDetailModel
   readonly calculationError?: string | null
   readonly dateFilter?: { range: AdvertisingDateRange; appliedRange: AdvertisingDateRange; onChange: (range: AdvertisingDateRange) => void }
@@ -39,7 +40,7 @@ interface EntityDetailViewProps {
   readonly onOpenFinancialProduct: (productId: string) => void
 }
 
-type DetailSection = 'summary' | 'campaigns' | 'products' | 'searchTerms' | 'targets' | 'crossSales'
+type DetailSection = 'summary' | 'campaigns' | 'products' | 'searchTerms' | 'targets' | 'crossSales' | 'history'
 
 const SECTION_LABELS: Record<DetailSection, string> = {
   summary: 'Summary & Trend',
@@ -48,18 +49,20 @@ const SECTION_LABELS: Record<DetailSection, string> = {
   searchTerms: 'Search Terms',
   targets: 'Targets & Bids',
   crossSales: 'Cross-Sales',
+  history: 'History',
 }
 
 export function EntityDetailView({
   detail,
   dateFilter,
   calculationError,
+  renderHistory,
   formatMoney,
   onCloseDetail,
   onOpenEntity,
   onOpenFinancialProduct,
 }: EntityDetailViewProps) {
-  const sections = detail.availableSections as readonly DetailSection[]
+  const sections: readonly DetailSection[] = renderHistory ? [...detail.availableSections, 'history'] : detail.availableSections
   const dialog = useDialogFocus(true, onCloseDetail)
   const [activeSection, setActiveSection] = useState<DetailSection>(sections[0] ?? 'summary')
 
@@ -165,6 +168,7 @@ export function EntityDetailView({
             </div>
           ) : null}
 
+          {currentSection === 'history' ? renderHistory?.() : null}
           {/* Active Section Content */}
           {currentSection === 'summary' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>

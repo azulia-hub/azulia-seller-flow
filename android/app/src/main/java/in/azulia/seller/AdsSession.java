@@ -77,12 +77,12 @@ final class AdsSession {
     private static int retry(HttpsURLConnection c){try{return Math.max(30,Math.min(3600,Integer.parseInt(c.getHeaderField("Retry-After"))));}catch(Exception ignored){return 300;}}
     private String api(JSONObject value,String path,JSONObject body)throws Exception{return api(value,path,body,"application/vnd.createasyncreportrequest.v3+json");}
     private String api(JSONObject value,String path,JSONObject body,String media)throws Exception{
-        if(!path.matches("/sp/(campaigns|adGroups|keywords|targets|productAds)/list")&&!path.equals("/v2/profiles")&&!path.equals("/reporting/reports")&&!path.matches("/reporting/reports/[a-zA-Z0-9-]{1,128}"))throw new IllegalArgumentException("Unsupported Ads operation.");
+        if(!path.matches("/sp/(campaigns|adGroups|keywords|targets|productAds)/list")&&!path.equals("/history")&&!path.equals("/v2/profiles")&&!path.equals("/reporting/reports")&&!path.matches("/reporting/reports/[a-zA-Z0-9-]{1,128}"))throw new IllegalArgumentException("Unsupported Ads operation.");
         for(int attempt=0;attempt<2;attempt++){
             HttpsURLConnection c=AmazonSession.open(API+path);c.setReadTimeout(20000);
             try{
                 c.setRequestProperty("Authorization","Bearer "+token(value));c.setRequestProperty("Amazon-Advertising-API-ClientId",value.getString("clientId"));c.setRequestProperty("Amazon-Advertising-API-Scope",value.getString("profileId"));
-                if(body!=null){c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type",media);c.setRequestProperty("Accept",media);byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(bytes.length);try(OutputStream out=c.getOutputStream()){out.write(bytes);}}
+                if(body!=null){c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type",media);c.setRequestProperty("Accept",path.equals("/history")?"application/vnd.historyresponse.v1.1+json":media);byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(bytes.length);try(OutputStream out=c.getOutputStream()){out.write(bytes);}}
                 int code=c.getResponseCode();
                 if(code==401&&attempt==0){access="";until=0;continue;}
                 if(code==425&&body!=null&&c.getErrorStream()!=null){JSONObject error=new JSONObject(AmazonSession.read(c.getErrorStream(),32768));java.util.regex.Matcher match=java.util.regex.Pattern.compile("[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}").matcher(error.optString("detail"));if(match.find())return new JSONObject().put("reportId",match.group()).toString();}
@@ -211,6 +211,33 @@ final class AdsSession {
         JSONObject body=new JSONObject().put("maxResults",100).put("stateFilter",new JSONObject().put("include",new JSONArray().put("ENABLED").put("PAUSED").put("ARCHIVED")));
         if(!cursor.isEmpty())body.put("nextToken",cursor);
         return new JSONObject(api(value,"/sp/"+entity+"/list",body,"application/vnd."+media+".v3+json"));
+    }}
+    JSONObject history(JSONObject input) throws Exception { synchronized (LOCK) {
+        JSONObject value = required(input);
+        String campaign = input.optString("campaignId", "");
+        if (!campaign.isEmpty() && !campaign.matches("[a-zA-Z0-9_-]{1,128}")) throw new IllegalArgumentException("Invalid campaign ID.");
+        int page = input.getInt("page");
+        if (page < 0 || page >= 200) throw new IllegalArgumentException("Invalid history page.");
+        ZoneId india = ZoneId.of("Asia/Kolkata");
+        LocalDate from = LocalDate.parse(input.getString("from")), to = LocalDate.parse(input.getString("to"));
+        long now = System.currentTimeMillis();
+        long start = from.atStartOfDay(india).toInstant().toEpochMilli();
+        long end = Math.min(now, to.plusDays(1).atStartOfDay(india).toInstant().toEpochMilli() - 1);
+        if (from.isAfter(to) || to.isAfter(LocalDate.now(india)) || start < now - 90L * 86400000 || start >= end)
+            throw new IllegalArgumentException("Choose dates within the last 90 days.");
+        JSONObject eventTypes = new JSONObject();
+        for (String type : new String[]{"CAMPAIGN", "AD_GROUP", "AD", "KEYWORD", "NEGATIVE_KEYWORD", "PRODUCT_TARGETING", "NEGATIVE_PRODUCT_TARGETING", "THEME"}) {
+            JSONObject source = new JSONObject();
+            if (!campaign.isEmpty() && type.equals("CAMPAIGN")) source.put("eventTypeIds", new JSONArray().put(campaign));
+            else {
+                JSONObject parent = campaign.isEmpty() ? new JSONObject().put("useProfileIdAdvertiser", true) : new JSONObject().put("campaignId", campaign);
+                source.put("parents", new JSONArray().put(parent));
+            }
+            eventTypes.put(type, source);
+        }
+        JSONObject body = new JSONObject().put("fromDate", start).put("toDate", end).put("count", 50).put("pageOffset", page)
+            .put("sort", new JSONObject().put("key", "DATE").put("direction", "DESC")).put("eventTypes", eventTypes);
+        return new JSONObject(api(value, "/history", body, "application/json"));
     }}
     JSONObject forget()throws Exception{synchronized(LOCK){access="";until=0;if(!prefs.edit().remove("encrypted").remove("iv").commit())throw new IllegalStateException("Ads removal failed.");return new JSONObject().put("forgotten",true);}}
 }

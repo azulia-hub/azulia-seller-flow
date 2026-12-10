@@ -145,6 +145,8 @@ corrected coverage. Bridge 13 / Android 0.2.14 (code 24) packages the native cha
 
 ## Advertising workspace sources (ADR-089, implementation in progress)
 
+Advertising History reads Amazon Ads change events on demand through the verified profile. The account tab queries by advertiser and the campaign tab queries the campaign and its children. The UI uses its own rolling 90-day calendar, paginates source results, and displays the actor limitation.
+
 Advertising workspace TACOS uses Sponsored Products spend before GST and recorded order-date sales before customer GST. Pending order values remain available in the sales display and are excluded from TACOS because their pre-tax amounts are unverified.
 
 The presentation contract lives in `src/features/advertising-workspace/contract.ts`.

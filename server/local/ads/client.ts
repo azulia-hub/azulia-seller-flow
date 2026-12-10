@@ -1,3 +1,4 @@
+import { changeHistoryRequest, parseChangeHistory } from '../../../src/adapters/amazon-ads/changeHistory.ts'
 import { gunzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { entityRequest, parseEntityPage, type AdsEntityKind } from '../../../src/adapters/amazon-ads/entities.ts'
@@ -56,11 +57,11 @@ export function createAdsClient(credentials: AdsCredentials, request: typeof fet
     access = body.access_token; expiresAt = clock() + body.expires_in * 1000
     return access
   }
-  async function api(path: string, body?: unknown, media = 'application/vnd.createasyncreportrequest.v3+json'): Promise<Record<string, unknown> | unknown[]> {
+  async function api(path: string, body?: unknown, media = 'application/vnd.createasyncreportrequest.v3+json', accept = media): Promise<Record<string, unknown> | unknown[]> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const response = await request(endpoint + path, { method: body === undefined ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(25000),
         headers: { Authorization: `Bearer ${await token()}`, 'Amazon-Advertising-API-ClientId': credentials.clientId, 'Amazon-Advertising-API-Scope': credentials.profileId,
-          ...(body === undefined ? {} : { 'Content-Type': media, Accept: media }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+          ...(body === undefined ? {} : { 'Content-Type': media, Accept: accept }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
       if (response.status === 401 && attempt === 0) { await response.body?.cancel(); expiresAt = 0; continue }
       const raw = new TextDecoder().decode(await boundedAdsBytes(response, 2 * 1024 * 1024))
       if (!response.ok) {
@@ -77,6 +78,10 @@ export function createAdsClient(credentials: AdsCredentials, request: typeof fet
     throw new AdsError('Amazon Ads requires renewed authorization.', 300, 401)
   }
   return {
+    async history(from: string, to: string, campaignId: string, page: number) {
+      const body = changeHistoryRequest(from, to, campaignId, page, clock())
+      return parseChangeHistory(await api('/history', body, 'application/json', 'application/vnd.historyresponse.v1.1+json'), page)
+    },
     async entities(kind: AdsEntityKind, nextToken?: string | null) {
       const spec = entityRequest(kind, nextToken)
       return parseEntityPage(kind, await api(spec.path, spec.body, spec.media), credentials.profileId, new Date(clock()).toISOString())

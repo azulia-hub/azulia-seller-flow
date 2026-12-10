@@ -1,3 +1,4 @@
+import { AdsChangeHistory } from './AdsChangeHistory'
 import type { PulseSourceOrder } from '../../core/analytics/pulseScoreboard'
 import { getIndiaToday } from '../../core/sync/planner'
 import { useAdsEntities } from './useAdsEntities'
@@ -86,6 +87,16 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
   const connected = props.connection.enabled && props.connection.supported && Boolean(status?.configured && props.report?.id === `ads-api:${status.profileId}`)
   useEffect(() => { if (props.connection.enabled) void props.connection.requestRange(false, { from: query.from, to: query.to }) }, [props.connection.requestRange, props.connection.enabled, query.from, query.to])
   const configuration = useAdsEntities(status?.profileId ?? null, connected, refresh)
+  const historyNames = useMemo(() => {
+    const names = new Map(props.report?.rows.flatMap(row => {
+      const id = row.raw?.campaignId
+      return (typeof id === 'number' || typeof id === 'string') && row.campaign ? [[String(id), row.campaign] as const] : []
+    }))
+    for (const row of configuration?.snapshot?.campaigns?.rows ?? []) {
+      if (typeof row.name === 'string') names.set(String(row.campaignId), row.name)
+    }
+    return names
+  }, [props.report, configuration?.snapshot])
   const supplemental = useSupplementalAds({ enabled: connected, profileId: status?.profileId ?? null, from: query.from, to: query.to, refresh })
   useEffect(() => {
     let current = true
@@ -174,7 +185,9 @@ export function AdvertisingWorkspace(props: AdvertisingWorkspaceProps) {
     if (group) { setQuery(current => ({ ...current, scope: { kind: 'GROUP', groupId: group.id, version: group.version, productIds: group.productIds }, page: 1 })); setEntity({ kind: 'GROUP', id: group.id }) }
   }
   if (!displayModel) return <section role="status" className="workspace-loading">{calculation.error ?? 'Preparing advertising results…'}</section>
-  return <VisibleAdsAsins.Provider value={setDetailAsins}><AdvertisingWorkspaceView model={displayModel} formatMoney={props.formatMoney} onQueryChange={changeQuery} onOpenEntity={openEntity} onCloseDetail={() => { setEntity(null); setDetailContext(null) }} requestedRange={query} onCloseSearchTerm={() => {
+  return <VisibleAdsAsins.Provider value={setDetailAsins}><AdvertisingWorkspaceView model={displayModel}
+    renderHistory={campaignId => <AdsChangeHistory profile={props.connection.enabled && status?.configured ? status.profileId : null}
+      campaignId={campaignId} names={historyNames} />} formatMoney={props.formatMoney} onQueryChange={changeQuery} onOpenEntity={openEntity} onCloseDetail={() => { setEntity(null); setDetailContext(null) }} requestedRange={query} onCloseSearchTerm={() => {
     if (window.history.state?.azuliaSearchTerm === termHistoryKey) window.history.back()
     else setTerm(null)
   }} onOpenSettings={props.onOpenSettings} onOpenFinancialProduct={props.onOpenFinancialProduct} onSaveGroup={saveGroup}

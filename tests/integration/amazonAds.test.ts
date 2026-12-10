@@ -28,6 +28,19 @@ function upstream() {
   })
 }
 describe('separate Amazon Ads authorization and reports', () => {
+  it('fetches read-only history with the history API media type and campaign parent filter', async () => {
+    const request = upstream(), normal = request.getMockImplementation()!
+    request.mockImplementation(async (url, init) => String(url).endsWith('/history') ? Response.json({
+      totalRecords: 1, events: [{ entityType: 'CAMPAIGN', entityId: '1234', changeType: 'BUDGET_AMOUNT',
+        timestamp: Date.parse('2026-12-01T00:00:00Z'), previousValue: '100', newValue: '200' }],
+    }) : normal(url, init))
+    const result = await createAdsClient(credentials, request, () => Date.parse('2026-12-10T10:00:00Z'))
+      .history('2026-12-01', '2026-12-10', '1234', 0)
+    expect(result.events[0]).toMatchObject({ campaignId: '1234', previousValue: '100', newValue: '200' })
+    const call = request.mock.calls.find(([url]) => String(url).endsWith('/history'))!
+    expect(call[1]?.headers).toMatchObject({ 'Content-Type': 'application/json', Accept: 'application/vnd.historyresponse.v1.1+json' })
+    expect(JSON.parse(String(call[1]?.body)).eventTypes.KEYWORD.parents).toEqual([{ campaignId: '1234' }])
+  })
   it('reads configuration with the entity-specific media type and retains authoritative bids', async () => {
     const request = upstream(), normal = request.getMockImplementation()!
     request.mockImplementation(async (url, init) => String(url).endsWith('/sp/keywords/list') ? Response.json({ keywords: [{ campaignId: 'c', adGroupId: 'g', keywordId: 'k', state: 'ENABLED', bid: 4.5, futureField: true }], nextToken: 'page-two' }) : normal(url, init))

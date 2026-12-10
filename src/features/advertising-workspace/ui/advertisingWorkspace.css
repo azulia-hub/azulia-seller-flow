@@ -1263,3 +1263,13 @@ html[data-theme='dark'] .adsw-badge-status.is-paused {
 }
 
 .adsw-detail-content:not([hidden]) { display: contents; }
+
+.adsw-history { padding: .75rem; overflow: hidden; }
+.adsw-history-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem .75rem; }
+.adsw-history-controls h3 { margin: 0 auto 0 0; align-self: center; }
+.adsw-history-controls label { display: grid; gap: .2rem; font-size: .75rem; }
+.adsw-history-controls input { min-width: 0; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: .35rem; }
+.adsw-history p { margin: .5rem 0; }
+.adsw-history td { vertical-align: top; overflow-wrap: anywhere; }
+.adsw-history td small { display: block; color: var(--muted); }
+.adsw-history footer { margin-top: .5rem; align-items: center; }

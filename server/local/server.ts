@@ -54,6 +54,18 @@ export function createLocalServer(options: { port: number; dist: string; credent
       }
       if (request.headers.origin && request.headers.origin !== origin) { json(response, 403, { error: 'forbidden' }); return }
       const path = decodeURIComponent(new URL(request.url ?? '/', origin).pathname)
+      if (path === '/api/ads/history' && request.method === 'GET') {
+        const query = new URL(request.url!, origin).searchParams
+        if (!options.ads) { json(response, 503, { error: 'Connect Amazon Ads to view history.' }); return }
+        try {
+          json(response, 200, await options.ads.history(query.get('profile') ?? '', query.get('from') ?? '', query.get('to') ?? '',
+            query.get('campaign') ?? '', Number(query.get('page') ?? 0)))
+        } catch (cause) {
+          const status = Number((cause as { status?: number }).status)
+          json(response, status >= 400 && status <= 599 ? status : 400, { error: cause instanceof Error ? cause.message : 'Advertising history unavailable.' })
+        }
+        return
+      }
       if ((path === '/api/ads/entities' || path === '/api/ads/catalog') && request.method === 'GET') {
         try {
           const query = new URL(request.url!, origin).searchParams
